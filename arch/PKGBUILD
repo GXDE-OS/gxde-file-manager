@@ -11,7 +11,7 @@ license=('GPL-3.0-or-later')
 makedepends=('git' 'qt6-tools' 'qt6-base' 'qt6-svg' 'qt6-multimedia' 'qt6-declarative' 'qt6-5compat'
              'gsettings-qt6' 'file' 'libsecret' 'poppler' 'polkit-qt6' 'ffmpegthumbnailer' 'taglib'
              'dtk2widget-qt6' 'gxde-dtk6core' 'libxcb' 'libx11' 'glib2' 'gxde-dock'
-             'xcb-util-wm' 'gxde-deepin-qt-dbus-factory' 'dframework-dbus-qt6' 'deepin-gettext-tools'
+             'xcb-util-wm' 'gxde-deepin-qt-dbus-factory' 'dframework-dbus-qt6' 'gxde-deepin-gettext-tools'
              'kcodecs' 'gxde-udisks2-qt6' 'libxrender' 'mtdev' 'fontconfig' 'freetype2' 'mesa'
              'disomaster-qt6' 'libwebp' 'libgxmr-qt6' 'layer-shell-qt' 'cairo'
              'librofd-ffi' 'gxde-dtk6gui' 'gxde-bernese')
