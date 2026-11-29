@@ -520,6 +520,33 @@ public:
             return boundingRegion;
         }
 
+        // 颜色标记是以 QTextObject 的形式插入文件名文本的，只有
+        // DIconItemDelegate::drawText 会注册对应的文本对象处理者；下面手工
+        // 排版的 QTextLayout 路径画不出标记。条目被单击选中后，绘制会交给
+        // 这个展开控件接管，如果不在这里转交给 delegate，标记就会在选中
+        // 期间消失，取消选中才重新出现。
+        const QList<QColor> colors = qvariant_cast<QList<QColor>>(
+            index.data(DFileSystemModel::ExtraProperties).toHash().value("colored"));
+        if (!colors.isEmpty()) {
+            QTextOption tagOption;
+            tagOption.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+            tagOption.setAlignment(Qt::AlignCenter);
+            if (painter) {
+                tagOption.setTextDirection(painter->layoutDirection());
+            }
+
+            QTextLayout layout(option.text, option.font);
+            layout.setTextOption(tagOption);
+
+            const QColor shadowColor = delegate->enabledTextShadow()
+                ? option.palette.color(QPalette::Shadow) : QColor();
+
+            return delegate->drawText(index, painter, &layout, rect,
+                                      ICON_MODE_RECT_RADIUS, QBrush(Qt::NoBrush),
+                                      QTextOption::WrapAtWordBoundaryOrAnywhere, elideMode,
+                                      Qt::AlignCenter, shadowColor);
+        }
+
         const QFontMetrics metrics(option.font);
         const int lineHeight = qMax(1, metrics.height());
         const bool unbounded = rect.height() >= INT_MAX / 2;

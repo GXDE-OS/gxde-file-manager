@@ -1,3 +1,12 @@
+gxde-file-manager (6.4.23) UNRELEASED; urgency=medium
+
+  * 为 OnlyShowIn 补充 GXDE：回收站、计算机、mips 文件管理器入口与
+    gxde-file-manager-xdg-autostart 自动启动项在 GXDE 桌面下同样生效
+  * 修复带颜色标记的文件/目录被单击选中后颜色标记消失、取消选中才重新
+    出现的问题：选中后接管绘制的展开控件没有绘制颜色标记
+
+ -- shenmo <shenmo@spark-app.store>  Mon, 30 Nov 2026 00:32:00 +0800
+
 gxde-file-manager (6.4.22) UNRELEASED; urgency=medium
 
   [ shenmo ]
