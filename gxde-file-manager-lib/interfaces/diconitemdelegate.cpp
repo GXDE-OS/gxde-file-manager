@@ -380,7 +380,7 @@ public:
         QRect label_rect(TEXT_PADDING + margins.left(), labelTop,
                          width() - TEXT_PADDING * 2 - margins.left() - margins.right(),
                          qMax(0, height() - labelTop - margins.bottom()));
-        const QList<QRectF> lines = drawExpandedText(&pa, label_rect,
+        const QList<QRectF> lines = drawLabelText(&pa, label_rect,
                                                      option.textElideMode);
 
         textBounding = boundingRect(lines).toRect();
@@ -502,7 +502,7 @@ public:
             const int contentWidth = width - margins.left() - margins.right();
             QRect label_rect(TEXT_PADDING + margins.left(), labelTop,
                              contentWidth - TEXT_PADDING * 2, labelHeight);
-            const QList<QRectF> lines = drawExpandedText(nullptr, label_rect,
+            const QList<QRectF> lines = drawLabelText(nullptr, label_rect,
                                                         option.textElideMode);
 
             textBounding = boundingRect(lines);
@@ -513,134 +513,34 @@ public:
         return textBounding;;
     }
 
-    QList<QRectF> drawExpandedText(QPainter *painter, const QRectF &rect,
+    // 文件名统一交给 delegate 绘制：颜色标记是以 QTextObject 的形式插进
+    // 文本里的，只有 DIconItemDelegate::drawText 注册了对应的文本对象处理
+    // 者。这里以前是 3d68638 "enhance: UI" 引入的一套手写 QTextLayout 排版，
+    // 与 delegate 的绘制逻辑重复，颜色标记只在 delegate 那条路径里实现，
+    // 于是条目被单击选中、展开控件接管绘制后标记就消失了。
+    QList<QRectF> drawLabelText(QPainter *painter, const QRectF &rect,
             Qt::TextElideMode elideMode) const {
-        QList<QRectF> boundingRegion;
         if (option.text.isEmpty() || rect.width() <= 0 || rect.height() <= 0) {
-            return boundingRegion;
-        }
-
-        // 颜色标记是以 QTextObject 的形式插入文件名文本的，只有
-        // DIconItemDelegate::drawText 会注册对应的文本对象处理者；下面手工
-        // 排版的 QTextLayout 路径画不出标记。条目被单击选中后，绘制会交给
-        // 这个展开控件接管，如果不在这里转交给 delegate，标记就会在选中
-        // 期间消失，取消选中才重新出现。
-        const QList<QColor> colors = qvariant_cast<QList<QColor>>(
-            index.data(DFileSystemModel::ExtraProperties).toHash().value("colored"));
-        if (!colors.isEmpty()) {
-            QTextOption tagOption;
-            tagOption.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
-            tagOption.setAlignment(Qt::AlignCenter);
-            if (painter) {
-                tagOption.setTextDirection(painter->layoutDirection());
-            }
-
-            QTextLayout layout(option.text, option.font);
-            layout.setTextOption(tagOption);
-
-            const QColor shadowColor = delegate->enabledTextShadow()
-                ? option.palette.color(QPalette::Shadow) : QColor();
-
-            return delegate->drawText(index, painter, &layout, rect,
-                                      ICON_MODE_RECT_RADIUS, QBrush(Qt::NoBrush),
-                                      QTextOption::WrapAtWordBoundaryOrAnywhere, elideMode,
-                                      Qt::AlignCenter, shadowColor);
-        }
-
-        const QFontMetrics metrics(option.font);
-        const int lineHeight = qMax(1, metrics.height());
-        const bool unbounded = rect.height() >= INT_MAX / 2;
-        const int maxLines = unbounded
-            ? qMax(1, option.text.size() + 1)
-            : qMax(0, qFloor(rect.height() / lineHeight));
-        if (maxLines == 0) {
-            return boundingRegion;
+            return QList<QRectF>();
         }
 
         QTextOption textOption;
         textOption.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
-        textOption.setAlignment(Qt::AlignHCenter);
+        textOption.setAlignment(Qt::AlignCenter);
         if (painter) {
             textOption.setTextDirection(painter->layoutDirection());
         }
 
-        const QColor textColor = option.palette.color(QPalette::Text);
+        QTextLayout layout(option.text, option.font);
+        layout.setTextOption(textOption);
+
         const QColor shadowColor = delegate->enabledTextShadow()
             ? option.palette.color(QPalette::Shadow) : QColor();
 
-        auto drawLine = [&](QTextLine &line, const QPointF &position) {
-            line.setPosition(position);
-            const qreal naturalWidth = qMin(line.naturalTextWidth(), rect.width());
-            boundingRegion.append(QRectF(
-                rect.center().x() - naturalWidth / 2.0, position.y(),
-                naturalWidth, lineHeight));
-
-            if (!painter) {
-                return;
-            }
-
-            if (shadowColor.isValid()) {
-                painter->setPen(shadowColor);
-                line.draw(painter, QPointF(0, 1));
-            }
-
-            painter->setPen(textColor);
-            line.draw(painter, QPointF());
-        };
-
-        if (painter) {
-            painter->save();
-            painter->setClipRect(rect);
-            painter->setFont(option.font);
-        }
-
-        QTextLayout layout(option.text, option.font);
-        layout.setTextOption(textOption);
-        layout.beginLayout();
-
-        for (int lineNumber = 0; lineNumber < maxLines; ++lineNumber) {
-            QTextLine line = layout.createLine();
-            if (!line.isValid()) {
-                break;
-            }
-
-            line.setLineWidth(rect.width());
-            const int nextTextPosition = line.textStart() + line.textLength();
-            const bool hasMoreText = nextTextPosition < option.text.size();
-            const bool isLastVisibleLine = lineNumber + 1 == maxLines;
-            const QPointF position(rect.left(),
-                rect.top() + lineNumber * lineHeight);
-
-            if (isLastVisibleLine && hasMoreText
-                    && elideMode != Qt::ElideNone) {
-                QString remainingText = option.text.mid(line.textStart());
-                remainingText.replace(QLatin1Char('\n'), QLatin1Char(' '));
-                const QString elidedText = metrics.elidedText(
-                    remainingText, elideMode, qFloor(rect.width()));
-
-                QTextLayout lastLayout(elidedText, option.font);
-                QTextOption lastOption = textOption;
-                lastOption.setWrapMode(QTextOption::NoWrap);
-                lastLayout.setTextOption(lastOption);
-                lastLayout.beginLayout();
-                QTextLine lastLine = lastLayout.createLine();
-                if (lastLine.isValid()) {
-                    lastLine.setLineWidth(rect.width());
-                    drawLine(lastLine, position);
-                }
-                lastLayout.endLayout();
-                break;
-            }
-
-            drawLine(line, position);
-            if (!hasMoreText)
-                break;
-        }
-
-        layout.endLayout();
-        if (painter)
-            painter->restore();
-        return boundingRegion;
+        return delegate->drawText(index, painter, &layout, rect,
+                                  ICON_MODE_RECT_RADIUS, QBrush(Qt::NoBrush),
+                                  QTextOption::WrapAtWordBoundaryOrAnywhere,
+                                  elideMode, Qt::AlignCenter, shadowColor);
     }
 
     QPixmap iconPixmap;
