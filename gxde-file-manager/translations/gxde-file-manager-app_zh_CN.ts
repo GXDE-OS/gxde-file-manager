@@ -5,8 +5,8 @@
     <name>Application</name>
     <message>
         <location filename="../main.cpp" line="111"/>
-        <source>Deepin File Manager</source>
-        <translation>深度文件管理器</translation>
+        <source>GXDE File Manager</source>
+        <translation>GXDE 文件管理器</translation>
     </message>
     <message>
         <location filename="../main.cpp" line="116"/>

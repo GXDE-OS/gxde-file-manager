@@ -59,7 +59,10 @@ private:
     const QString LAUNCHER_STR = "dbus-send --print-reply --dest=com.deepin.dde.Launcher /com/deepin/dde/Launcher com.deepin.dde.Launcher.Toggle";
     const QString SHOW_DESKTOP_STR = "/usr/lib/deepin-daemon/desktop-toggle";
     const QString NONE_STR = "";
-    const QString FAST_SCREEN_OFF = "sh -c \"sleep 0.5 && xset dpms force off\"";
+    // 快速黑屏统一交给 gxde-requ 的 close_screen：它会按当前会话选择
+    // Wayland 下的熄屏方式（org_kde_kwin_dpms / com.deepin.wm / output-doctor），
+    // X11 下回退到 xset。以前这里写死 xset，在 Wayland 会话下完全无效。
+    const QString FAST_SCREEN_OFF = "sh -c \"sleep 0.5 && /usr/libexec/gxde-requ/bin/close_screen\"";
     const QString CLOSE_MAX_WINDOW_STR = "/usr/libexec/gxde-requ/bin/close_window";
     const QString SCREENSHOT_STR = "deepin-screen-recorder --shot";
     const QString SCREENRECORD_STR = "deepin-screen-recorder --record";

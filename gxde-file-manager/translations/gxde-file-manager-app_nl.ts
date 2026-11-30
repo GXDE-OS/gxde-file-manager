@@ -5,8 +5,8 @@
     <name>Application</name>
     <message>
         <location filename="../main.cpp" line="111"/>
-        <source>Deepin File Manager</source>
-        <translation>Deepin Bestandsbeheer</translation>
+        <source>GXDE File Manager</source>
+        <translation>GXDE Bestandsbeheer</translation>
     </message>
     <message>
         <location filename="../main.cpp" line="116"/>

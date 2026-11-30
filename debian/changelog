@@ -1,3 +1,13 @@
+gxde-file-manager (6.4.25) UNRELEASED; urgency=medium
+
+  * 修复 Dock 悬停显示的应用名为“深度文件管理器”：desktop 文件与应用
+    显示名里的 Deepin 品牌残留统一改为 GXDE（Name 与 Application 上下文的
+    翻译一并更新，含 zh_CN/zh_HK/zh_TW 及阿拉伯语、阿姆哈拉语等）
+  * 热区设置的「快速黑屏」改用 gxde-requ 的 close_screen（Wayland 下走
+    DPMS 协议），不再写死只有 X11 有效的 xset dpms force off
+
+ -- shenmo <shenmo@spark-app.store>  Mon, 30 Nov 2026 21:55:00 +0800
+
 gxde-file-manager (6.4.24) UNRELEASED; urgency=medium
 
   * 图标视图文件名绘制收敛为一条路径：删掉展开控件里由 3d68638

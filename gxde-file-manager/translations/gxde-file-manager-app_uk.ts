@@ -5,7 +5,7 @@
     <name>Application</name>
     <message>
         <location filename="../main.cpp" line="111"/>
-        <source>Deepin File Manager</source>
+        <source>GXDE File Manager</source>
         <translation>Файловий менеджер</translation>
     </message>
     <message>

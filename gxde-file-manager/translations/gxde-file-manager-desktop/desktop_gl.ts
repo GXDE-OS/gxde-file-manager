@@ -10,7 +10,7 @@
         </message>
         <message>
             <location filename="Desktop Entry]Name" line="0"/>
-            <source>Deepin File Manager</source>
+            <source>GXDE File Manager</source>
             <translation>Xestor de ficheiros</translation>
         </message>
         <message>

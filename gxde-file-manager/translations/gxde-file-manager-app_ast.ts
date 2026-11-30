@@ -3,8 +3,8 @@
     <name>Application</name>
     <message>
         <location filename="../main.cpp" line="111"/>
-        <source>Deepin File Manager</source>
-        <translation>Deepin File Manager</translation>
+        <source>GXDE File Manager</source>
+        <translation>GXDE File Manager</translation>
     </message>
     <message>
         <location filename="../main.cpp" line="116"/>
