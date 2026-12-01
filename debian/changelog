@@ -1,3 +1,11 @@
+gxde-file-manager (6.4.29) UNRELEASED; urgency=medium
+
+  * Wayland 下脚本/可执行文件确认框改为居中于文件管理器窗口：这类弹窗
+    以文件管理器窗口为父窗口，交给合成器按父窗口居中（与“关于”窗口
+    一致），不再强制居中到整个工作区；桌面面板双击时仍保持工作区居中
+
+ -- shenmo <shenmo@spark-app.store>  Wed, 02 Dec 2026 01:00:00 +0800
+
 gxde-file-manager (6.4.28) UNRELEASED; urgency=medium
 
   * 移除属性弹窗居中路径上的同步 Dock D-Bus 查询：探测第二个候选服务时

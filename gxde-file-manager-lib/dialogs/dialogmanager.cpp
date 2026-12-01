@@ -142,6 +142,18 @@ void centerDialogOnScreen(QWidget *dialog)
     }
 }
 
+// Script/executable confirmations are modal children of the window they were
+// triggered from. On Wayland the compositor centers a transient dialog on its
+// parent, which is how the About dialog ends up in the middle of the file
+// manager window; overriding that with centerDialogOnScreen() puts the dialog
+// in the middle of the whole work area instead. Only the desktop panel lacks a
+// regular toplevel to attach to (its surface is layer-shell), so its dialogs
+// still need the explicit work-area centering.
+bool hasFileManagerParent(QWidget *parent)
+{
+    return qobject_cast<DFileManagerWindow *>(parent) != nullptr;
+}
+
 } // namespace
 
 DialogManager::DialogManager(QObject *parent) : QObject(parent)
@@ -416,7 +428,7 @@ int DialogManager::showRunExcutableScriptDialog(const DUrl &url, quint64 winId)
     d.addButton(buttonTexts[3], false, DDialog::ButtonRecommend);
     d.setDefaultButton(3);
     d.setFixedWidth(480);
-    if (WaylandUtils::isWaylandPlatform()) {
+    if (WaylandUtils::isWaylandPlatform() && !hasFileManagerParent(parent)) {
         d.show();
         centerDialogOnScreen(&d);
     }
@@ -426,7 +438,8 @@ int DialogManager::showRunExcutableScriptDialog(const DUrl &url, quint64 winId)
 
 int DialogManager::showRunExcutableFileDialog(const DUrl &url, quint64 winId)
 {
-    DDialog d(WindowManager::getWindowById(winId));
+    QWidget *parent = WindowManager::getWindowById(winId);
+    DDialog d(parent);
     const DAbstractFileInfoPointer &pfileInfo = fileService->createFileInfo(this, url);
     int maxDisplayNameLength = 200;
     QString _fileDisplayName = QFileInfo(url.path()).fileName();
@@ -439,7 +452,7 @@ int DialogManager::showRunExcutableFileDialog(const DUrl &url, quint64 winId)
     d.setTitle(message);
     d.setMessage(tipMessage);
     d.setIconPixmap(pfileInfo->fileIcon().pixmap(64, 64));
-    if (WaylandUtils::isWaylandPlatform()) {
+    if (WaylandUtils::isWaylandPlatform() && !hasFileManagerParent(parent)) {
         d.show();
         centerDialogOnScreen(&d);
     }
@@ -449,7 +462,8 @@ int DialogManager::showRunExcutableFileDialog(const DUrl &url, quint64 winId)
 
 int DialogManager::showAskIfAddExcutableFlagAndRunDialog(const DUrl &url, quint64 winId)
 {
-    DDialog d(WindowManager::getWindowById(winId));
+    QWidget *parent = WindowManager::getWindowById(winId);
+    DDialog d(parent);
     const DAbstractFileInfoPointer &pfileInfo = fileService->createFileInfo(this, url);
     // i18n text from: https://github.com/linuxdeepin/internal-discussion/issues/456 , seems a little weird..
     QString message = tr("This file is not executable, do you want to add the execute permission and run?");
@@ -457,7 +471,7 @@ int DialogManager::showAskIfAddExcutableFlagAndRunDialog(const DUrl &url, quint6
     d.addButton(tr("Run"), true, DDialog::ButtonRecommend);
     d.setTitle(message);
     d.setIconPixmap(pfileInfo->fileIcon().pixmap(64, 64));
-    if (WaylandUtils::isWaylandPlatform()) {
+    if (WaylandUtils::isWaylandPlatform() && !hasFileManagerParent(parent)) {
         d.show();
         centerDialogOnScreen(&d);
     }
