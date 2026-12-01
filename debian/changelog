@@ -1,3 +1,14 @@
+gxde-file-manager (6.4.27) UNRELEASED; urgency=medium
+
+  * Wayland 属性弹窗改用独立顶层窗口，通过 gxde-bernese 新增的
+    org_kde_plasma_shell 定位接口居中；单文件属性、计算机/回收站属性与
+    脚本确认框不再嵌入宿主，DTK 的 blur 与窗口位置重新对齐
+  * 多选属性统一为一个汇总窗口，删除客户端排列宿主、统计栏与“关闭全部”
+    逻辑，修复第二次打开属性窗口崩溃和残影；Dock 的 FrontendWindowRect
+    读取失败时回退 Qt 工作区，不再崩溃
+
+ -- shenmo <shenmo@spark-app.store>  Tue, 01 Dec 2026 22:52:00 +0800
+
 gxde-file-manager (6.4.26) UNRELEASED; urgency=medium
 
   * 修复 Wayland 下脚本确认框与计算机属性窗口的定位，并修复多个属性窗口

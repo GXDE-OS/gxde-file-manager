@@ -46,7 +46,6 @@ class DFMEvent;
 class DFMUrlBaseEvent;
 class DFMUrlListBaseEvent;
 class PropertyDialog;
-class CloseAllDialogIndicator;
 class TrashPropertyDialog;
 class ComputerPropertyDialog;
 class QTimer;
@@ -72,12 +71,9 @@ public:
     ~DialogManager();
     void initData();
     void initTaskDialog();
-    void initCloseIndicatorDialog();
     void initConnect();
     QPoint getPerportyPos(int dialogWidth, int dialogHeight, int count, int index);
-    QRect getPerportyGroupRect(int dialogWidth, int dialogHeight, int count);
     bool isTaskDialogEmpty();
-    bool eventFilter(QObject *watched, QEvent *event) override;
     DTaskDialog *taskDialog() const;
 
 public slots:
@@ -132,14 +128,10 @@ public slots:
     void showErrorDialog(const QString &title, const QString &message);
     void removePropertyDialog(const DUrl& url);
     void closeAllPropertyDialog();
-    void updateCloseIndicator();
     void raiseAllPropertyDialog();
     void handleFocusChanged(QWidget* old, QWidget* now);
 
     void refreshPropertyDialogs(const DUrl& oldUrl, const DUrl& newUrl);
-
-    void relayoutWaylandPropertyDialogs();
-    void updateWaylandPropertyDialogHostMask();
 
     int showMessageDialog(int messageLevel, const QString& message);
 
@@ -153,18 +145,13 @@ private:
     QIcon m_dialogWarningIcon;
     QIcon m_dialogErrorIcon;
     DTaskDialog* m_taskDialog{ nullptr };
-    CloseAllDialogIndicator* m_closeIndicatorDialog{ nullptr };
     TrashPropertyDialog* m_trashDialog{ nullptr };
     ComputerPropertyDialog* m_computerDialog{ nullptr };
     QMap<QString, FileJob*> m_jobs{};
     QMap<DUrl, PropertyDialog*> m_propertyDialogs{};
-    QTimer* m_closeIndicatorTimer{ nullptr };
     QTimer* m_updateJobTaskTimer{ nullptr };
     dde_file_manager::FilePreviewDialog* m_filePreviewDialog{ nullptr };
     Dtk::Widget::DDialog* m_noPemesrsionDialog{ nullptr };
-    QWidget* m_waylandPropertyDialogHost{ nullptr };
-    QHash<QWidget *, QPoint> m_waylandDragPositions{};
-    bool m_closingWaylandPropertyDialogHost{ false };
 
     std::unique_ptr<DMultiFilePropertyDialog> m_multiFilesPropertyDialog;
 };
