@@ -82,7 +82,6 @@
 #include <QApplication>
 #include <QScreen>
 #include <QCloseEvent>
-#include <QDBusArgument>
 #include <QDBusConnection>
 #include <QDBusInterface>
 #include <QWindow>
@@ -112,117 +111,6 @@ QScreen *propertyDialogScreen()
     return qApp->primaryScreen();
 }
 
-// The dock owns a layer-shell surface, so Qt's availableGeometry() does not
-// account for it on Wayland. Its daemon publishes the frontend rect over D-Bus;
-// use it when present and fall back to the Qt work area otherwise. Every step
-// is defensive: a missing service or property must not break the dialog.
-QRect dockFrontendRect(QScreen *screen)
-{
-    if (!screen || !WaylandUtils::isWaylandPlatform()) {
-        return QRect();
-    }
-
-    static const struct {
-        const char *service;
-        const char *path;
-    } candidates[] = {
-        { "top.gxde.daemon.dock", "/top/gxde/daemon/dock" },
-        { "com.deepin.dde.daemon.Dock", "/com/deepin/dde/daemon/Dock" },
-    };
-
-    for (const auto &candidate : candidates) {
-        QDBusInterface iface(QString::fromLatin1(candidate.service),
-                             QString::fromLatin1(candidate.path),
-                             QString::fromLatin1(candidate.service),
-                             QDBusConnection::sessionBus());
-        if (!iface.isValid()) {
-            continue;
-        }
-
-        iface.setTimeout(200);
-        const QVariant value = iface.property("FrontendWindowRect");
-        if (!value.isValid()) {
-            continue;
-        }
-
-        QRect rect;
-        if (value.metaType().id() == QMetaType::QVariantList) {
-            const QVariantList list = value.toList();
-            if (list.size() == 4) {
-                rect = QRect(list.at(0).toInt(), list.at(1).toInt(),
-                             list.at(2).toInt(), list.at(3).toInt());
-            }
-        } else if (value.canConvert<QDBusArgument>()) {
-            const QDBusArgument arg = value.value<QDBusArgument>();
-            if (arg.currentSignature() == QLatin1String("(iiuu)")) {
-                int x = 0;
-                int y = 0;
-                uint width = 0;
-                uint height = 0;
-                arg.beginStructure();
-                arg >> x >> y >> width >> height;
-                arg.endStructure();
-                rect = QRect(x, y, static_cast<int>(width), static_cast<int>(height));
-            }
-        }
-
-        if (!rect.isValid() || rect.isEmpty()) {
-            continue;
-        }
-
-        // The dock publishes its frontend rect in device pixels; QScreen works
-        // in logical pixels. Scale only when the rect clearly leaves the screen.
-        const QRect output = screen->geometry();
-        const qreal ratio = screen->devicePixelRatio();
-        if (ratio > 1.0
-                && (rect.width() > output.width() || rect.height() > output.height()
-                    || rect.right() > output.right() + 1
-                    || rect.bottom() > output.bottom() + 1)) {
-            rect = QRect(QPoint(qRound(rect.x() / ratio), qRound(rect.y() / ratio)),
-                         QSize(qRound(rect.width() / ratio), qRound(rect.height() / ratio)));
-        }
-
-        if (rect.intersects(output)) {
-            return rect;
-        }
-    }
-
-    return QRect();
-}
-
-QRect propertyDialogWorkArea(QScreen *screen)
-{
-    if (!screen) {
-        return QRect();
-    }
-
-    QRect area = screen->availableGeometry();
-    const QRect dock = dockFrontendRect(screen);
-    if (dock.isEmpty()) {
-        return area;
-    }
-
-    const QRect output = screen->geometry();
-    const QPoint center = output.center();
-    if (dock.top() >= center.y()) {
-        area.setBottom(qMin(area.bottom(), dock.top() - 1));
-    } else if (dock.bottom() <= center.y()) {
-        area.setTop(qMax(area.top(), dock.bottom() + 1));
-    }
-
-    if (dock.left() >= center.x()) {
-        area.setRight(qMin(area.right(), dock.left() - 1));
-    } else if (dock.right() <= center.x()) {
-        area.setLeft(qMax(area.left(), dock.right() + 1));
-    }
-
-    if (area.width() <= 0 || area.height() <= 0) {
-        return screen->availableGeometry();
-    }
-
-    return area;
-}
-
 // Wayland gives a client no way to place a toplevel. GXDE's compositor
 // implements org_kde_plasma_shell, and bernese wraps its set_position request.
 // The dialog keeps its own surface, so DTK's per-surface blur stays aligned.
@@ -232,7 +120,12 @@ void centerDialogOnScreen(QWidget *dialog)
         return;
     }
 
-    const QRect area = propertyDialogWorkArea(propertyDialogScreen());
+    QScreen *screen = propertyDialogScreen();
+    if (!screen) {
+        return;
+    }
+
+    const QRect area = screen->availableGeometry();
     if (area.isEmpty()) {
         return;
     }

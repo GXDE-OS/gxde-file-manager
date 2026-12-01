@@ -1,3 +1,12 @@
+gxde-file-manager (6.4.28) UNRELEASED; urgency=medium
+
+  * 移除属性弹窗居中路径上的同步 Dock D-Bus 查询：探测第二个候选服务时
+    会触发 D-Bus 激活等待（约 25 秒），期间属性窗口和桌面面板都冻结。
+    属性窗现在直接用 QScreen::availableGeometry() 居中，不再阻塞 GUI
+    线程，也不再依赖 Dock 的 FrontendWindowRect
+
+ -- shenmo <shenmo@spark-app.store>  Tue, 01 Dec 2026 23:48:00 +0800
+
 gxde-file-manager (6.4.27) UNRELEASED; urgency=medium
 
   * Wayland 属性弹窗改用独立顶层窗口，通过 gxde-bernese 新增的
