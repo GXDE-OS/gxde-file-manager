@@ -235,8 +235,9 @@ QPoint DialogManager::getPerportyPos(int dialogWidth, int dialogHeight, int coun
 {
     const QScreen *cursor_screen = propertyDialogScreen();
 
-    int desktopWidth = cursor_screen->size().width();
-    int desktopHeight = cursor_screen->size().height();
+    const QRect screenGeometry = cursor_screen->availableGeometry();
+    int desktopWidth = screenGeometry.width();
+    int desktopHeight = screenGeometry.height();
     int SpaceWidth = 20;
     int SpaceHeight = 100;
     int row, x, y;
@@ -265,16 +266,15 @@ QPoint DialogManager::getPerportyPos(int dialogWidth, int dialogHeight, int coun
 
     y = (desktopHeight - dialogsHeight) / 2 + (index / numberPerRow) * SpaceHeight;
 
-    return QPoint(x, y) + cursor_screen->geometry().topLeft();
+    return QPoint(x, y) + screenGeometry.topLeft();
 }
 
 QRect DialogManager::getPerportyGroupRect(int dialogWidth, int dialogHeight, int count)
 {
     const QScreen *cursor_screen = propertyDialogScreen();
-    const QRect &screenGeometry = cursor_screen->geometry();
-
-    int desktopWidth = cursor_screen->size().width();
-    int desktopHeight = cursor_screen->size().height();
+    const QRect screenGeometry = cursor_screen->availableGeometry();
+    int desktopWidth = screenGeometry.width();
+    int desktopHeight = screenGeometry.height();
     int SpaceWidth = 20;
     int SpaceHeight = 100;
     int row;
@@ -435,7 +435,8 @@ void DialogManager::showUrlWrongDialog(const DUrl &url)
 
 int DialogManager::showRunExcutableScriptDialog(const DUrl &url, quint64 winId)
 {
-    DDialog d(WindowManager::getWindowById(winId));
+    QWidget *parent = WindowManager::getWindowById(winId);
+    DDialog d(parent);
     int maxDisplayNameLength = 250;
     QString _fileDisplayName = QFileInfo(url.path()).fileName();
     QString fileDisplayName = d.fontMetrics().elidedText(_fileDisplayName, Qt::ElideRight, maxDisplayNameLength);
@@ -454,6 +455,10 @@ int DialogManager::showRunExcutableScriptDialog(const DUrl &url, quint64 winId)
     d.addButton(buttonTexts[3], false, DDialog::ButtonRecommend);
     d.setDefaultButton(3);
     d.setFixedWidth(480);
+    if (WaylandUtils::isWaylandPlatform() && !parent) {
+        d.setWindowFlag(Qt::WindowStaysOnTopHint);
+        d.moveToCenter();
+    }
     int code = d.exec();
     return code;
 }
@@ -711,7 +716,7 @@ void DialogManager::showPropertyDialog(const DFMUrlListBaseEvent &event)
     int count = urlList.count();
 
     if (count <= MAX_PROPERTY_DIALOG_NUMBER) {
-        const bool useWaylandHost = WaylandUtils::isWaylandPlatform() && count > 1;
+        const bool useWaylandHost = WaylandUtils::isWaylandPlatform();
 
         foreach (const DUrl &url, urlList) {
             int index = urlList.indexOf(url);
@@ -722,61 +727,49 @@ void DialogManager::showPropertyDialog(const DFMUrlListBaseEvent &event)
                 event.setData(url);
                 showTrashPropertyDialog(event);
             } else {
+                if (useWaylandHost && (!m_waylandPropertyDialogHost
+                        || m_waylandPropertyDialogHost->property("computerDialogHost").toBool())) {
+                    auto *host = new WaylandPropertyDialogHost;
+                    host->setAttribute(Qt::WA_TranslucentBackground);
+                    host->setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
+                    host->setWindowTitle(tr("Properties"));
+                    host->closeAllCallback = [this]() { closeAllPropertyDialog(); };
+                    host->installEventFilter(this);
+                    if (m_waylandPropertyDialogHost) {
+                        m_waylandPropertyDialogHost->hide();
+                        m_waylandPropertyDialogHost->deleteLater();
+                    }
+                    m_waylandPropertyDialogHost = host;
+                }
 
                 PropertyDialog *dialog;
                 if (m_propertyDialogs.contains(url)) {
                     dialog = m_propertyDialogs.value(url);
-
-                    if (useWaylandHost && dialog->parentWidget() != m_waylandPropertyDialogHost) {
-                        dialog->setParent(m_waylandPropertyDialogHost);
-                        dialog->setWindowFlag(Qt::Window, false);
-                    }
-
-                    if (useWaylandHost) {
-                        dialog->removeEventFilter(this);
-                        dialog->installEventFilter(this);
-                    }
-
-                    dialog->raise();
                 } else {
-                    if (useWaylandHost && !m_waylandPropertyDialogHost) {
-                        WaylandPropertyDialogHost *host = new WaylandPropertyDialogHost;
-                        host->setAttribute(Qt::WA_TranslucentBackground);
-                        host->setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
-                        host->setWindowTitle(tr("Properties"));
-                        host->closeAllCallback = [this]() {
-                            closeAllPropertyDialog();
-                        };
-
-                        m_waylandPropertyDialogHost = host;
-                    }
-
                     dialog = new PropertyDialog(event, url);
-
-                    if (useWaylandHost) {
-                        dialog->setParent(m_waylandPropertyDialogHost);
-                        dialog->setWindowFlag(Qt::Window, false);
-                        dialog->installEventFilter(this);
-                    }
-
                     m_propertyDialogs.insert(url, dialog);
-
                     connect(dialog, &PropertyDialog::closed, this, &DialogManager::removePropertyDialog);
-                    //                connect(dialog, &PropertyDialog::raised, this, &DialogManager::raiseAllPropertyDialog);
-
-                    if (useWaylandHost) {
-                        dialog->show();
-                    } else {
-                        QPoint pos = getPerportyPos(dialog->size().width(), dialog->size().height(), count, index);
-
-                        dialog->show();
-                        dialog->move(pos);
-
-                        QTimer::singleShot(100, dialog, &PropertyDialog::raise);
-                    }
                 }
 
-                if (!useWaylandHost && urlList.count() >= 2) {
+                if (useWaylandHost && dialog->parentWidget() != m_waylandPropertyDialogHost) {
+                    dialog->setParent(m_waylandPropertyDialogHost);
+                    dialog->setWindowFlag(Qt::Window, false);
+                }
+                if (useWaylandHost) {
+                    dialog->removeEventFilter(this);
+                    dialog->installEventFilter(this);
+                    dialog->show();
+                    dialog->raise();
+                } else {
+                    const QPoint pos = getPerportyPos(dialog->width(), dialog->height(), count, index);
+                    dialog->show();
+                    dialog->move(pos);
+                    QTimer::singleShot(100, dialog, &PropertyDialog::raise);
+                }
+
+                if (useWaylandHost && urlList.count() < 2) {
+                    m_closeIndicatorDialog->hide();
+                } else if (!useWaylandHost && urlList.count() >= 2) {
                     m_closeIndicatorDialog->show();
                     m_closeIndicatorTimer->start();
                 }
@@ -816,18 +809,18 @@ void DialogManager::relayoutWaylandPropertyDialogs()
     }
 
     const QScreen *screen = propertyDialogScreen();
-    const QRect screenGeometry = screen->geometry();
+    const QRect outputGeometry = screen->geometry();
+    const QRect screenGeometry = screen->availableGeometry();
 
-    // Wayland 下不能给 toplevel 设置全局位置，宿主窗口直接铺满当前屏幕，
-    // 透明的空白区域通过 mask 对鼠标事件放行，只有属性窗口/统计窗口区域
-    // 可交互。这样嵌入的子窗口可以在整个屏幕范围内拖动。
-    host->setFixedSize(screenGeometry.size());
+    // The host spans the output so child coordinates remain screen-local; the
+    // dialogs themselves are arranged inside the work area that excludes panels.
+    host->setFixedSize(outputGeometry.size());
 
     const int count = dialogs.count();
     for (int i = 0; i < dialogs.count(); ++i) {
         PropertyDialog *dialog = dialogs.at(i);
         dialog->move(getPerportyPos(dialogWidth, dialogHeight, count, i)
-                     - screenGeometry.topLeft());
+                     - outputGeometry.topLeft());
         dialog->raise();
     }
 
@@ -842,12 +835,18 @@ void DialogManager::relayoutWaylandPropertyDialogs()
     m_closeIndicatorDialog->installEventFilter(this);
 
     const int indicatorMargin = 20;
-    m_closeIndicatorDialog->move((screenGeometry.width() - m_closeIndicatorDialog->width()) / 2,
-                                 screenGeometry.height() - m_closeIndicatorDialog->height()
-                                 - indicatorMargin);
-    m_closeIndicatorDialog->show();
-    m_closeIndicatorDialog->raise();
-    m_closeIndicatorTimer->start();
+    if (count >= 2) {
+        m_closeIndicatorDialog->move(screenGeometry.center().x() - outputGeometry.left()
+                                         - m_closeIndicatorDialog->width() / 2,
+                                     screenGeometry.bottom() - outputGeometry.top()
+                                         - m_closeIndicatorDialog->height() - indicatorMargin);
+        m_closeIndicatorDialog->show();
+        m_closeIndicatorDialog->raise();
+        m_closeIndicatorTimer->start();
+    } else {
+        m_closeIndicatorDialog->hide();
+        m_closeIndicatorTimer->stop();
+    }
 
     updateWaylandPropertyDialogHostMask();
 
@@ -980,9 +979,11 @@ void DialogManager::showTrashPropertyDialog(const DFMEvent &event)
     connect(m_trashDialog, &TrashPropertyDialog::finished, [ = ]() {
         m_trashDialog = NULL;
     });
-    QPoint pos = getPerportyPos(m_trashDialog->size().width(), m_trashDialog->size().height(), 1, 0);
+    if (!WaylandUtils::isWaylandPlatform()) {
+        const QPoint pos = getPerportyPos(m_trashDialog->size().width(), m_trashDialog->size().height(), 1, 0);
+        m_trashDialog->move(pos);
+    }
     m_trashDialog->show();
-    m_trashDialog->move(pos);
 
     TIMER_SINGLESHOT(100, {
         m_trashDialog->raise();
@@ -994,10 +995,39 @@ void DialogManager::showComputerPropertyDialog()
     if (m_computerDialog) {
         m_computerDialog->show();
         m_computerDialog->raise();
+        if (m_waylandPropertyDialogHost
+                && m_waylandPropertyDialogHost->property("computerDialogHost").toBool()) {
+            m_waylandPropertyDialogHost->show();
+            m_waylandPropertyDialogHost->raise();
+        }
         return;
     }
     m_computerDialog = new ComputerPropertyDialog;
-    QPoint pos = getPerportyPos(m_computerDialog->size().width(), m_computerDialog->size().height(), 1, 0);
+    if (WaylandUtils::isWaylandPlatform()) {
+        auto *host = new WaylandPropertyDialogHost;
+        host->setAttribute(Qt::WA_TranslucentBackground);
+        host->setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
+        host->setWindowTitle(tr("Computer Properties"));
+        host->setProperty("computerDialogHost", true);
+        host->closeAllCallback = [this]() { closeAllPropertyDialog(); };
+        host->installEventFilter(this);
+        m_waylandPropertyDialogHost = host;
+        m_computerDialog->setParent(host);
+        m_computerDialog->setWindowFlag(Qt::Window, false);
+        const QRect output = propertyDialogScreen()->geometry();
+        const QRect available = propertyDialogScreen()->availableGeometry();
+        host->setFixedSize(output.size());
+        m_computerDialog->move(available.center() - output.topLeft()
+                               - QPoint(m_computerDialog->width() / 2,
+                                        m_computerDialog->height() / 2));
+        host->setMask(QRegion(m_computerDialog->geometry()));
+        m_computerDialog->show();
+        host->show();
+        host->raise();
+        return;
+    }
+
+    const QPoint pos = getPerportyPos(m_computerDialog->size().width(), m_computerDialog->size().height(), 1, 0);
     m_computerDialog->show();
     m_computerDialog->move(pos);
 
@@ -1430,10 +1460,12 @@ void DialogManager::removePropertyDialog(const DUrl &url)
         m_closeIndicatorTimer->stop();
         m_closeIndicatorDialog->hide();
 
-        if (m_waylandPropertyDialogHost && !m_closingWaylandPropertyDialogHost) {
-            m_closingWaylandPropertyDialogHost = true;
+        if (m_waylandPropertyDialogHost && !m_closingWaylandPropertyDialogHost
+                && m_waylandPropertyDialogHost->property("computerDialogHost").toBool() == false) {
+            m_waylandPropertyDialogHost->setMask(QRegion());
             m_waylandPropertyDialogHost->hide();
-            m_closingWaylandPropertyDialogHost = false;
+            m_waylandPropertyDialogHost->deleteLater();
+            m_waylandPropertyDialogHost = nullptr;
         }
     }
 }
@@ -1462,7 +1494,11 @@ void DialogManager::closeAllPropertyDialog()
     }
 
     if (m_waylandPropertyDialogHost) {
-        m_waylandPropertyDialogHost->hide();
+        QWidget *host = m_waylandPropertyDialogHost;
+        m_waylandPropertyDialogHost = nullptr;
+        host->setMask(QRegion());
+        host->hide();
+        host->deleteLater();
     }
 
     m_closingWaylandPropertyDialogHost = false;
@@ -1485,8 +1521,12 @@ void DialogManager::raiseAllPropertyDialog()
         m_waylandPropertyDialogHost->showNormal();
         m_waylandPropertyDialogHost->show();
         m_waylandPropertyDialogHost->raise();
-        m_closeIndicatorDialog->raise();
-
+        if (m_closeIndicatorDialog->parentWidget() == m_waylandPropertyDialogHost) {
+            m_closeIndicatorDialog->raise();
+        }
+        if (m_computerDialog && m_computerDialog->parentWidget() == m_waylandPropertyDialogHost) {
+            m_computerDialog->raise();
+        }
         return;
     }
 
