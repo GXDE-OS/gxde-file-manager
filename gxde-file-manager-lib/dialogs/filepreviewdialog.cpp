@@ -287,7 +287,25 @@ void FilePreviewDialog::showEvent(QShowEvent *event)
 {
     windowHandle()->installEventFilter(this);
 
-    return DAbstractDialog::showEvent(event);
+    DAbstractDialog::showEvent(event);
+
+    // 预览窗口不属于文件管理器窗口，始终居中到屏幕。首次显示时尺寸还要等
+    // 预览插件给出，延后到本轮事件处理完再对齐。
+    QTimer::singleShot(0, this, [this] {
+        centerWindowOnScreen(this);
+    });
+}
+
+void FilePreviewDialog::resizeEvent(QResizeEvent *event)
+{
+    DAbstractDialog::resizeEvent(event);
+
+    // 切换预览项会按内容重新 resize，居中位置随之更新。
+    if (isVisible()) {
+        QTimer::singleShot(0, this, [this] {
+            centerWindowOnScreen(this);
+        });
+    }
 }
 
 void FilePreviewDialog::closeEvent(QCloseEvent *event)

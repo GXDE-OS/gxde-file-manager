@@ -68,5 +68,16 @@ QByteArray joinPath(const QByteArray &path, const QByteArray& fileName);
 QPixmap svgToPixmap(const QString& path, int w, int h);
 QPixmap svgToHDPIPixmap(const QString& path);
 QPixmap svgToHDPIPixmap(const QString& path, int w, int h);
+
+class QScreen;
+class QWidget;
+
+// 光标所在的屏幕，找不到时回退主屏
+QScreen *screenAtCursor();
+
+// 把窗口居中到光标所在屏幕的可用区域（已扣除 Dock 等）。
+// Wayland 不允许客户端摆放自己的顶层窗口，改用 gxde-bernese 封装的
+// org_kde_plasma_shell set_position；协议不存在时保持合成器的放置。
+void centerWindowOnScreen(QWidget *window);
 #endif // UTILS_H
 

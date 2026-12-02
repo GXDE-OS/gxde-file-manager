@@ -1,3 +1,14 @@
+gxde-file-manager (6.4.31) UNRELEASED; urgency=medium
+
+  * 空格预览窗口居中于屏幕：此前预览窗口没有任何定位逻辑，完全依赖合成器
+    默认放置。现在首次显示以及切换预览项导致尺寸变化后都会重新居中到光标
+    所在屏幕的工作区；Wayland 下通过 gxde-bernese 的 set_position，X11 下
+    由客户端移动
+  * 屏幕居中逻辑收敛为 utils 中的 centerWindowOnScreen()，属性窗口与脚本
+    确认框复用同一实现
+
+ -- shenmo <shenmo@spark-app.store>  Wed, 02 Dec 2026 23:10:00 +0800
+
 gxde-file-manager (6.4.30) UNRELEASED; urgency=medium
 
   * 文件管理器模式下属性窗口改为居中于文件管理器窗口：单文件属性、多选

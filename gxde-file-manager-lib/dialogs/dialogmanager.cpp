@@ -51,7 +51,6 @@
 #include "utils.h"
 #include "waylandutils.h"
 
-#include <bernese/window_effects.h>
 #include "dialogs/ddesktoprenamedialog.h"
 #include "dialogs/dtaskdialog.h"
 #include "dialogs/propertydialog.h"
@@ -98,54 +97,10 @@ DFM_USE_NAMESPACE
 
 namespace {
 
-QScreen *propertyDialogScreen()
-{
-    const QPoint &cursor_pos = QCursor::pos();
-
-    for (QScreen *screen : qApp->screens()) {
-        if (screen->geometry().contains(cursor_pos)) {
-            return screen;
-        }
-    }
-
-    return qApp->primaryScreen();
-}
-
-// Wayland gives a client no way to place a toplevel. GXDE's compositor
-// implements org_kde_plasma_shell, and bernese wraps its set_position request.
-// The dialog keeps its own surface, so DTK's per-surface blur stays aligned.
-void centerDialogOnScreen(QWidget *dialog)
-{
-    if (!dialog || !WaylandUtils::isWaylandPlatform()) {
-        return;
-    }
-
-    QScreen *screen = propertyDialogScreen();
-    if (!screen) {
-        return;
-    }
-
-    const QRect area = screen->availableGeometry();
-    if (area.isEmpty()) {
-        return;
-    }
-
-    const QPoint position = area.center()
-            - QPoint(dialog->width() / 2, dialog->height() / 2);
-    if (!dialog->windowHandle()) {
-        // show() normally creates the native window, but force it for the
-        // first call on a widget that Qt did not map yet.
-        dialog->winId();
-    }
-    if (QWindow *window = dialog->windowHandle()) {
-        bernese::window_effects::SetWindowPosition(window, position);
-    }
-}
-
 // Script/executable confirmations are modal children of the window they were
 // triggered from. On Wayland the compositor centers a transient dialog on its
 // parent, which is how the About dialog ends up in the middle of the file
-// manager window; overriding that with centerDialogOnScreen() puts the dialog
+// manager window; overriding that with centerWindowOnScreen() puts the dialog
 // in the middle of the whole work area instead. Only the desktop panel lacks a
 // regular toplevel to attach to (its surface is layer-shell), so its dialogs
 // still need the explicit work-area centering.
@@ -285,7 +240,7 @@ void DialogManager::initConnect()
 
 QPoint DialogManager::getPerportyPos(int dialogWidth, int dialogHeight, int count, int index)
 {
-    const QScreen *cursor_screen = propertyDialogScreen();
+    const QScreen *cursor_screen = screenAtCursor();
 
     const QRect screenGeometry = cursor_screen->availableGeometry();
     int desktopWidth = screenGeometry.width();
@@ -477,7 +432,7 @@ int DialogManager::showRunExcutableScriptDialog(const DUrl &url, quint64 winId)
     d.setFixedWidth(480);
     if (WaylandUtils::isWaylandPlatform() && !hasFileManagerParent(parent)) {
         d.show();
-        centerDialogOnScreen(&d);
+        centerWindowOnScreen(&d);
     }
     int code = d.exec();
     return code;
@@ -501,7 +456,7 @@ int DialogManager::showRunExcutableFileDialog(const DUrl &url, quint64 winId)
     d.setIconPixmap(pfileInfo->fileIcon().pixmap(64, 64));
     if (WaylandUtils::isWaylandPlatform() && !hasFileManagerParent(parent)) {
         d.show();
-        centerDialogOnScreen(&d);
+        centerWindowOnScreen(&d);
     }
     int code = d.exec();
     return code;
@@ -520,7 +475,7 @@ int DialogManager::showAskIfAddExcutableFlagAndRunDialog(const DUrl &url, quint6
     d.setIconPixmap(pfileInfo->fileIcon().pixmap(64, 64));
     if (WaylandUtils::isWaylandPlatform() && !hasFileManagerParent(parent)) {
         d.show();
-        centerDialogOnScreen(&d);
+        centerWindowOnScreen(&d);
     }
     int code = d.exec();
     return code;
@@ -773,7 +728,7 @@ void DialogManager::showPropertyDialog(const DFMUrlListBaseEvent &event)
         m_multiFilesPropertyDialog->show();
         if (!centerDialogOnFileManagerWindow(m_multiFilesPropertyDialog.get(), parentWindow)) {
             if (WaylandUtils::isWaylandPlatform()) {
-                centerDialogOnScreen(m_multiFilesPropertyDialog.get());
+                centerWindowOnScreen(m_multiFilesPropertyDialog.get());
             } else {
                 m_multiFilesPropertyDialog->moveToCenter();
             }
@@ -802,7 +757,7 @@ void DialogManager::showPropertyDialog(const DFMUrlListBaseEvent &event)
             dialog->show();
             if (!centerDialogOnFileManagerWindow(dialog, parentWindow)) {
                 if (WaylandUtils::isWaylandPlatform()) {
-                    centerDialogOnScreen(dialog);
+                    centerWindowOnScreen(dialog);
                 } else {
                     dialog->move(getPerportyPos(dialog->width(), dialog->height(), count, index));
                     QTimer::singleShot(100, dialog, &PropertyDialog::raise);
@@ -846,7 +801,7 @@ void DialogManager::showTrashPropertyDialog(const DFMEvent &event)
     m_trashDialog->show();
     if (!centerDialogOnFileManagerWindow(m_trashDialog, parentWindow)) {
         if (WaylandUtils::isWaylandPlatform()) {
-            centerDialogOnScreen(m_trashDialog);
+            centerWindowOnScreen(m_trashDialog);
         } else {
             m_trashDialog->move(getPerportyPos(m_trashDialog->width(), m_trashDialog->height(), 1, 0));
         }
@@ -866,7 +821,7 @@ void DialogManager::showComputerPropertyDialog(const DFMEvent &event)
     m_computerDialog->show();
     if (!centerDialogOnFileManagerWindow(m_computerDialog, parentWindow)) {
         if (WaylandUtils::isWaylandPlatform()) {
-            centerDialogOnScreen(m_computerDialog);
+            centerWindowOnScreen(m_computerDialog);
         } else {
             m_computerDialog->move(getPerportyPos(m_computerDialog->width(),
                                                   m_computerDialog->height(), 1, 0));

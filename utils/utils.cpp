@@ -27,10 +27,18 @@
 #include <QPainter>
 #include <QProcess>
 #include <QGuiApplication>
+#include <QApplication>
+#include <QCursor>
+#include <QScreen>
+#include <QWidget>
+#include <QWindow>
 #include "utils.h"
 #include "utils.h"
 #include "dmimedatabase.h"
 #include "interfaces/dfmglobal.h"
+#include "waylandutils.h"
+
+#include <bernese/window_effects.h>
 
 
 DFM_USE_NAMESPACE
@@ -258,4 +266,51 @@ bool isAvfsMounted()
 
     }
     return false;
+}
+
+QScreen *screenAtCursor()
+{
+    const QPoint cursor_pos = QCursor::pos();
+
+    for (QScreen *screen : QApplication::screens()) {
+        if (screen->geometry().contains(cursor_pos)) {
+            return screen;
+        }
+    }
+
+    return QApplication::primaryScreen();
+}
+
+void centerWindowOnScreen(QWidget *window)
+{
+    if (!window) {
+        return;
+    }
+
+    QScreen *screen = screenAtCursor();
+    if (!screen) {
+        return;
+    }
+
+    const QRect area = screen->availableGeometry();
+    if (area.isEmpty()) {
+        return;
+    }
+
+    const QPoint position = area.center()
+            - QPoint(window->width() / 2, window->height() / 2);
+
+    if (!WaylandUtils::isWaylandPlatform()) {
+        window->move(position);
+        return;
+    }
+
+    if (!window->windowHandle()) {
+        // show() normally creates the native window, but force it for the first
+        // call on a widget that Qt did not map yet.
+        window->winId();
+    }
+    if (QWindow *handle = window->windowHandle()) {
+        bernese::window_effects::SetWindowPosition(handle, position);
+    }
 }
