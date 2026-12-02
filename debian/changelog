@@ -1,3 +1,15 @@
+gxde-file-manager (6.4.30) UNRELEASED; urgency=medium
+
+  * 文件管理器模式下属性窗口改为居中于文件管理器窗口：单文件属性、多选
+    汇总属性、回收站属性与计算机属性都声明发起窗口为其 transient parent，
+    由合成器按父窗口居中（Wayland），X11 下直接移动到窗口中心；桌面面板
+    仍居中于工作区
+  * 打开方式、删除/清空回收站确认、无权限提示同样改为居中于发起窗口：
+    这三个弹窗以发起窗口为父窗口，合成器按父窗口居中，X11 下由客户端
+    移动；桌面面板触发的弹窗保持原有居中方式
+
+ -- shenmo <shenmo@spark-app.store>  Wed, 02 Dec 2026 21:00:00 +0800
+
 gxde-file-manager (6.4.29) UNRELEASED; urgency=medium
 
   * Wayland 下脚本/可执行文件确认框改为居中于文件管理器窗口：这类弹窗

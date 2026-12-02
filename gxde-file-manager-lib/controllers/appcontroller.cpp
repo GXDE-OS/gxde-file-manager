@@ -562,7 +562,7 @@ void AppController::actionProperty(const QSharedPointer<DFMUrlListBaseEvent> &ev
                 dialogManager->showTrashPropertyDialog(DFMUrlBaseEvent(event->sender(), realTargetUrl));
                 urlList.removeOne(url);
             } else if (df.getDeepinId() == "gxde-computer") {
-                dialogManager->showComputerPropertyDialog();
+                dialogManager->showComputerPropertyDialog(DFMUrlBaseEvent(event->sender(), realTargetUrl));
                 urlList.removeOne(url);
             }
         }

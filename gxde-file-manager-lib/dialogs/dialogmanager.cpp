@@ -154,6 +154,53 @@ bool hasFileManagerParent(QWidget *parent)
     return qobject_cast<DFileManagerWindow *>(parent) != nullptr;
 }
 
+// The window that asked for a dialog. On the desktop panel this resolves to the
+// panel's own layer-shell surface, which is not a file manager window, so those
+// dialogs keep the work-area centering.
+DFileManagerWindow *fileManagerWindowFor(const DFMEvent &event)
+{
+    return qobject_cast<DFileManagerWindow *>(WindowManager::getWindowById(event.windowId()));
+}
+
+// Wayland gives a client no way to place its own toplevel, so the property
+// dialogs are only bound to that window as their transient parent, which is what
+// makes the compositor center them there. No QWidget parent is used on purpose:
+// the property dialogs stay independent toplevels with the lifetime they had
+// before.
+void bindDialogToFileManagerWindow(QWidget *dialog, QWidget *anchor)
+{
+    if (!dialog || !anchor || !WaylandUtils::isWaylandPlatform()) {
+        return;
+    }
+
+    if (!dialog->windowHandle()) {
+        // show() normally creates the native window, but the transient parent
+        // has to be known before the surface is mapped.
+        dialog->winId();
+    }
+    if (QWindow *window = dialog->windowHandle()) {
+        window->setTransientParent(anchor->windowHandle());
+    }
+}
+
+// Center a dialog on the window it belongs to. On Wayland the compositor has
+// already done that (a QWidget parent or the transient parent set above), so
+// only X11 needs the explicit move. Returns false when there is no file manager
+// window (desktop panel, whose layer-shell surface no dialog can be transient
+// for), leaving the caller free to center on the work area as before.
+bool centerDialogOnFileManagerWindow(DAbstractDialog *dialog, QWidget *anchor)
+{
+    if (!anchor) {
+        return false;
+    }
+
+    if (!WaylandUtils::isWaylandPlatform()) {
+        dialog->moveToCenterByRect(anchor->frameGeometry());
+    }
+
+    return true;
+}
+
 } // namespace
 
 DialogManager::DialogManager(QObject *parent) : QObject(parent)
@@ -618,7 +665,8 @@ int DialogManager::showDeleteFilesClearTrashDialog(const DFMUrlListBaseEvent &ev
     QStringList buttonTexts;
     buttonTexts << tr("Cancel") << tr("Delete");
 
-    DDialog d;
+    DFileManagerWindow *parentWindow = fileManagerWindowFor(event);
+    DDialog d(parentWindow);
 
     if (!d.parentWidget()) {
         d.setWindowFlags(d.windowFlags() | Qt::WindowStaysOnTopHint);
@@ -663,7 +711,9 @@ int DialogManager::showDeleteFilesClearTrashDialog(const DFMUrlListBaseEvent &ev
     d.addButton(buttonTexts[1], false, DDialog::ButtonWarning);
     d.setDefaultButton(1);
     d.getButton(1)->setFocus();
-    d.moveToCenter();
+    if (!centerDialogOnFileManagerWindow(&d, parentWindow)) {
+        d.moveToCenter();
+    }
     int code = d.exec();
     return code;
 }
@@ -687,8 +737,13 @@ void DialogManager::showOpenWithDialog(const DFMEvent &event)
 {
     QWidget *w = WindowManager::getWindowById(event.windowId());
     if (w) {
-        OpenWithDialog *d = new OpenWithDialog(event.fileUrl());
-        d->setDisplayPosition(OpenWithDialog::Center);
+        DFileManagerWindow *parentWindow = qobject_cast<DFileManagerWindow *>(w);
+        OpenWithDialog *d = new OpenWithDialog(event.fileUrl(), parentWindow);
+        // 有归属窗口时交给合成器按父窗口居中（X11 由 helper 自己移），
+        // 桌面面板没有可依附的窗口，仍然居中到屏幕。
+        if (!centerDialogOnFileManagerWindow(d, parentWindow)) {
+            d->setDisplayPosition(OpenWithDialog::Center);
+        }
         d->exec();
     }
 }
@@ -697,6 +752,7 @@ void DialogManager::showPropertyDialog(const DFMUrlListBaseEvent &event)
 {
     const DUrlList &urlList = event.urlList();
     const int count = urlList.count();
+    DFileManagerWindow *parentWindow = fileManagerWindowFor(event);
 
     bool allRegular = count > 0;
     for (const DUrl &url : urlList) {
@@ -713,11 +769,14 @@ void DialogManager::showPropertyDialog(const DFMUrlListBaseEvent &event)
     if (count > 1 && allRegular) {
         m_multiFilesPropertyDialog = std::unique_ptr<DMultiFilePropertyDialog>{
             new DMultiFilePropertyDialog(urlList) };
+        bindDialogToFileManagerWindow(m_multiFilesPropertyDialog.get(), parentWindow);
         m_multiFilesPropertyDialog->show();
-        if (WaylandUtils::isWaylandPlatform()) {
-            centerDialogOnScreen(m_multiFilesPropertyDialog.get());
-        } else {
-            m_multiFilesPropertyDialog->moveToCenter();
+        if (!centerDialogOnFileManagerWindow(m_multiFilesPropertyDialog.get(), parentWindow)) {
+            if (WaylandUtils::isWaylandPlatform()) {
+                centerDialogOnScreen(m_multiFilesPropertyDialog.get());
+            } else {
+                m_multiFilesPropertyDialog->moveToCenter();
+            }
         }
         m_multiFilesPropertyDialog->raise();
         return;
@@ -726,7 +785,7 @@ void DialogManager::showPropertyDialog(const DFMUrlListBaseEvent &event)
     foreach (const DUrl &url, urlList) {
         int index = urlList.indexOf(url);
         if (DFMGlobal::isComputerDesktopFile(url) || url == DUrl::fromComputerFile("/")) {
-            showComputerPropertyDialog();
+            showComputerPropertyDialog(event);
         } else if (DFMGlobal::isTrashDesktopFile(url) || url == DUrl::fromTrashFile("/")) {
             showTrashPropertyDialog(event);
         } else {
@@ -739,12 +798,15 @@ void DialogManager::showPropertyDialog(const DFMUrlListBaseEvent &event)
                 connect(dialog, &PropertyDialog::closed, this, &DialogManager::removePropertyDialog);
             }
 
+            bindDialogToFileManagerWindow(dialog, parentWindow);
             dialog->show();
-            if (WaylandUtils::isWaylandPlatform()) {
-                centerDialogOnScreen(dialog);
-            } else {
-                dialog->move(getPerportyPos(dialog->width(), dialog->height(), count, index));
-                QTimer::singleShot(100, dialog, &PropertyDialog::raise);
+            if (!centerDialogOnFileManagerWindow(dialog, parentWindow)) {
+                if (WaylandUtils::isWaylandPlatform()) {
+                    centerDialogOnScreen(dialog);
+                } else {
+                    dialog->move(getPerportyPos(dialog->width(), dialog->height(), count, index));
+                    QTimer::singleShot(100, dialog, &PropertyDialog::raise);
+                }
             }
             dialog->raise();
         }
@@ -766,7 +828,8 @@ void DialogManager::showShareOptionsInPropertyDialog(const DFMUrlListBaseEvent &
 
 void DialogManager::showTrashPropertyDialog(const DFMEvent &event)
 {
-    Q_UNUSED(event);
+    DFileManagerWindow *parentWindow = fileManagerWindowFor(event);
+
     if (m_trashDialog) {
         TrashPropertyDialog *old = m_trashDialog;
         m_trashDialog = nullptr;
@@ -779,27 +842,35 @@ void DialogManager::showTrashPropertyDialog(const DFMEvent &event)
         m_trashDialog = nullptr;
     });
 
+    bindDialogToFileManagerWindow(m_trashDialog, parentWindow);
     m_trashDialog->show();
-    if (WaylandUtils::isWaylandPlatform()) {
-        centerDialogOnScreen(m_trashDialog);
-    } else {
-        m_trashDialog->move(getPerportyPos(m_trashDialog->width(), m_trashDialog->height(), 1, 0));
+    if (!centerDialogOnFileManagerWindow(m_trashDialog, parentWindow)) {
+        if (WaylandUtils::isWaylandPlatform()) {
+            centerDialogOnScreen(m_trashDialog);
+        } else {
+            m_trashDialog->move(getPerportyPos(m_trashDialog->width(), m_trashDialog->height(), 1, 0));
+        }
     }
     m_trashDialog->raise();
 }
 
-void DialogManager::showComputerPropertyDialog()
+void DialogManager::showComputerPropertyDialog(const DFMEvent &event)
 {
+    DFileManagerWindow *parentWindow = fileManagerWindowFor(event);
+
     if (!m_computerDialog) {
         m_computerDialog = new ComputerPropertyDialog;
     }
 
+    bindDialogToFileManagerWindow(m_computerDialog, parentWindow);
     m_computerDialog->show();
-    if (WaylandUtils::isWaylandPlatform()) {
-        centerDialogOnScreen(m_computerDialog);
-    } else {
-        m_computerDialog->move(getPerportyPos(m_computerDialog->width(),
-                                              m_computerDialog->height(), 1, 0));
+    if (!centerDialogOnFileManagerWindow(m_computerDialog, parentWindow)) {
+        if (WaylandUtils::isWaylandPlatform()) {
+            centerDialogOnScreen(m_computerDialog);
+        } else {
+            m_computerDialog->move(getPerportyPos(m_computerDialog->width(),
+                                                  m_computerDialog->height(), 1, 0));
+        }
     }
     m_computerDialog->raise();
 }
@@ -1066,8 +1137,10 @@ void DialogManager::showNoPermissionDialog(const DFMUrlListBaseEvent &event)
     QFontMetrics fm(f);
     int maxWith = qApp->primaryScreen()->size().width() * 3 / 4;
 
+    DFileManagerWindow *parentWindow = fileManagerWindowFor(event);
+
     if (urls.count() == 1) {
-        DDialog d;
+        DDialog d(parentWindow);
         d.setTitle(tr("You do not have permission to operate file/folder!"));
         QString message = urls.at(0).toLocalFile();
 
@@ -1078,10 +1151,11 @@ void DialogManager::showNoPermissionDialog(const DFMUrlListBaseEvent &event)
         d.setMessage(message);
         d.setIcon(m_dialogWarningIcon, QSize(64, 64));
         d.addButton(tr("Confirm"), true, DDialog::ButtonRecommend);
+        centerDialogOnFileManagerWindow(&d, parentWindow);
         ret = d.exec();
     } else {
 
-        DDialog d;
+        DDialog d(parentWindow);
         QFrame *contentFrame = new QFrame;
 
         QLabel *iconLabel = new QLabel;
@@ -1117,6 +1191,7 @@ void DialogManager::showNoPermissionDialog(const DFMUrlListBaseEvent &event)
         d.addContent(contentFrame, Qt::AlignCenter);
         d.addButton(tr("Cancel"), false, DDialog::ButtonNormal);
         d.addButton(tr("View"), true, DDialog::ButtonRecommend);
+        centerDialogOnFileManagerWindow(&d, parentWindow);
         ret = d.exec();
     }
     if (ret) {

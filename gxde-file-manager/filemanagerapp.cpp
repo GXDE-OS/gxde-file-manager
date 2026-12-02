@@ -232,14 +232,18 @@ void FileManagerApp::showPropertyDialog(const QStringList paths)
                 dialogManager->showTrashPropertyDialog(event);
                 continue;
             } else if(df.getDeepinId() == "gxde-computer"){
-                dialogManager->showComputerPropertyDialog();
+                DFMEvent event(this);
+                event.setData(DUrl::fromComputerFile("/"));
+                dialogManager->showComputerPropertyDialog(event);
                 continue;
             }
         }
 
         //trash:/// and computer:///
         if(url == DUrl::fromComputerFile("/")){
-            dialogManager->showComputerPropertyDialog();
+            DFMEvent event(this);
+            event.setData(DUrl::fromComputerFile("/"));
+            dialogManager->showComputerPropertyDialog(event);
             continue;
         }
         if(url == DUrl::fromTrashFile("/")){

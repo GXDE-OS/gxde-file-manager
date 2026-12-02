@@ -105,7 +105,7 @@ public slots:
     void showPropertyDialog(const DFMUrlListBaseEvent &event);
     void showShareOptionsInPropertyDialog(const DFMUrlListBaseEvent &event);
     void showTrashPropertyDialog(const DFMEvent &event);
-    void showComputerPropertyDialog();
+    void showComputerPropertyDialog(const DFMEvent &event);
     void showDevicePropertyDialog(const DFMEvent &event);
     void showDiskErrorDialog(const QString &id, const QString &errorText);
     void showBreakSymlinkDialog(const QString &targetName, const DUrl& linkfile);
