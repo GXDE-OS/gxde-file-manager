@@ -1,3 +1,10 @@
+gxde-file-manager (6.4.32) UNRELEASED; urgency=medium
+
+  * 移除热区设置里右上角的「关闭当前窗口」预设：该动作已不再使用，
+    四个角现在提供同一套可选动作
+
+ -- shenmo <shenmo@spark-app.store>  Sun, 06 Dec 2026 19:12:00 +0800
+
 gxde-file-manager (6.4.31) UNRELEASED; urgency=medium
 
   * 空格预览窗口居中于屏幕：此前预览窗口没有任何定位逻辑，完全依赖合成器

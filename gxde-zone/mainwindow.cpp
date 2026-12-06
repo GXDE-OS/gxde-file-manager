@@ -120,15 +120,13 @@ ZoneMainWindow::ZoneMainWindow(QWidget *parent)
                   << NONE_STR;*/
     m_ActionStrs2 = m_ActionStrs;
 
-    QStringList topRightNames = QStringList() << tr("Close Window") << m_ButtonNames;
-    QStringList topRightActionStr = QStringList() << CLOSE_MAX_WINDOW_STR << m_ActionStrs2;
-
     // load 4 corners
     HotZone *hotzone1 = new HotZone(this, false, false, m_topMargin);
     hotzone1->addButtons(m_ButtonNames, m_ActionStrs);
 
+    // 右上角不再附加「关闭当前窗口」动作，四个角使用同一套可选动作。
     HotZone *hotzone2 = new HotZone(this, true, false, m_topMargin);
-    hotzone2->addButtons(topRightNames, topRightActionStr);
+    hotzone2->addButtons(m_ButtonNames, m_ActionStrs2);
 
     HotZone *hotzone3 = new HotZone(this, false, true, m_topMargin);
     hotzone3->addButtons(m_ButtonNames, m_ActionStrs);
