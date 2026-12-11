@@ -198,6 +198,7 @@ private:
     void launchRenameHelper(const QModelIndex &index);
     QProcess *m_renameProc = nullptr;
     bool isIndexEmpty();
+    bool handleArrowKey(QKeyEvent *event);
     QModelIndex moveCursorGrid(CursorAction cursorAction, Qt::KeyboardModifiers modifiers);
 
     void updateHiddenItems();

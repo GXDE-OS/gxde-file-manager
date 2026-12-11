@@ -87,8 +87,9 @@ void LayerShellHelper::setDesktopRole(QWidget* widget, QScreen* screen,
     target_layer_shell_window->setLayer(LayerShellQt::Window::LayerBackground);
     target_layer_shell_window->setAnchors(anchors);
     target_layer_shell_window->setExclusiveZone(-1);
+    // Only the desktop-icons surface should receive keyboard focus.
     target_layer_shell_window->setKeyboardInteractivity(
-        LayerShellQt::Window::KeyboardInteractivityOnDemand);
+        LayerShellQt::Window::KeyboardInteractivityNone);
 }
 
 void LayerShellHelper::setDesktopIconsRole(QWidget* widget, QScreen* screen,

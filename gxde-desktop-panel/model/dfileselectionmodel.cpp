@@ -25,11 +25,8 @@
 #include "dfileselectionmodel.h"
 
 DFileSelectionModel::DFileSelectionModel(QAbstractItemModel *model)
-    : QItemSelectionModel(model)
+    : DFileSelectionModel(model, nullptr)
 {
-    m_timer.setSingleShot(true);
-
-    connect(&m_timer, &QTimer::timeout, this, &DFileSelectionModel::updateSelecteds);
 }
 
 DFileSelectionModel::DFileSelectionModel(QAbstractItemModel *model, QObject *parent)
@@ -38,6 +35,11 @@ DFileSelectionModel::DFileSelectionModel(QAbstractItemModel *model, QObject *par
     m_timer.setSingleShot(true);
 
     connect(&m_timer, &QTimer::timeout, this, &DFileSelectionModel::updateSelecteds);
+    // Qt can change the selection while removing model rows, without calling
+    // our select() override. Do not keep indexes for removed desktop items.
+    connect(this, &QItemSelectionModel::selectionChanged, this, [this] {
+        m_selectedList.clear();
+    });
 }
 
 bool DFileSelectionModel::isSelected(const QModelIndex &index) const

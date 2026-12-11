@@ -10,7 +10,7 @@
 #pragma once
 
 #include <QtGlobal>
-#include <QModelIndex>
+#include <QPersistentModelIndex>
 #include <QSize>
 #include <QPoint>
 #include <QRect>
@@ -135,7 +135,7 @@ public:
     QPoint              dragTargetGrid   = QPoint(-1, -1);
 
     // currentCursorIndex is not the mouse, it's the position move by keybord
-    QModelIndex         currentCursorIndex;
+    QPersistentModelIndex currentCursorIndex;
 
     // 鼠标悬停项（用于绘制类似 Windows 的高亮框）
     QModelIndex         hoverIndex;

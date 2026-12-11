@@ -459,7 +459,17 @@ QModelIndex CanvasGridView::moveCursor(QAbstractItemView::CursorAction cursorAct
         return d->currentCursorIndex;
     }
 
-    auto current = d->currentCursorIndex;
+    // Selection can change without a left click (search, menus or new files).
+    // Follow its current item instead of an old keyboard cursor.
+    QModelIndex current = currentIndex();
+    if (!selectionModel()->isSelected(current)) {
+        current = d->currentCursorIndex;
+        if (!current.isValid() || !selectionModel()->isSelected(current)) {
+            const QModelIndexList selected = selectionModel()->selectedIndexes();
+            current = selected.isEmpty() ? QModelIndex() : selected.first();
+        }
+    }
+    d->currentCursorIndex = current;
     if (!current.isValid()) {
         current = firstIndex();
         d->currentCursorIndex = current;
@@ -629,6 +639,34 @@ void CanvasGridView::wheelEvent(QWheelEvent *event)
     }
 }
 
+bool CanvasGridView::handleArrowKey(QKeyEvent *event)
+{
+    switch (event->key()) {
+    case Qt::Key_Up:
+    case Qt::Key_Down:
+    case Qt::Key_Left:
+    case Qt::Key_Right:
+        break;
+    default:
+        return false;
+    }
+
+    if ((event->modifiers() == Qt::NoModifier || event->modifiers() == Qt::KeypadModifier)
+            && selectionModel()->selectedIndexes().isEmpty()) {
+        // Focus-in can make the first icon current without selecting it. Qt
+        // skips selection when moveCursor() returns that same index, so select
+        // explicitly on the first arrow, never merely on window activation.
+        const QModelIndex index = firstIndex();
+        d->currentCursorIndex = index;
+        selectionModel()->setCurrentIndex(index, QItemSelectionModel::ClearAndSelect);
+        event->accept();
+    } else {
+        QAbstractItemView::keyPressEvent(event);
+    }
+    update();
+    return true;
+}
+
 void CanvasGridView::keyPressEvent(QKeyEvent *event)
 {
     if (Q_UNLIKELY(DFMApplication::appObtuselySetting()->value("ApplicationAttribute", "DisableDesktopShortcuts", false).toBool())) {
@@ -651,6 +689,10 @@ void CanvasGridView::keyPressEvent(QKeyEvent *event)
         if (!specialShortcut) {
             return;
         }
+    }
+
+    if (handleArrowKey(event)) {
+        return;
     }
 
     QMap<QString, DUrl> selectUrlsMap;
@@ -1271,6 +1313,13 @@ bool CanvasGridView::event(QEvent *event)
 {
     if (event->type() == QEvent::FontChange) {
         updateCanvas();
+    } else if (event->type() == QEvent::WindowActivate
+               && Wayland::LayerShellHelper::isWayland()) {
+        // The compositor can activate our layer surface without a mouse press,
+        // even though it was shown with WA_ShowWithoutActivating.
+        if (!hasFocus() && !itemDelegate()->editingIndex().isValid()) {
+            setFocus(Qt::ActiveWindowFocusReason);
+        }
     }
 
     return QAbstractItemView::event(event);
@@ -1309,6 +1358,12 @@ bool CanvasGridView::eventFilter(QObject *watched, QEvent *event)
         // 仍落在画布内部的事件说明本就直接命中画布, 不需要转发
         if (rect().contains(localPos)) {
             return QAbstractItemView::eventFilter(watched, event);
+        }
+
+        // Forwarded presses do not get Qt's normal click-to-focus handling.
+        // Native activation remains the compositor's responsibility.
+        if (type == QEvent::MouseButtonPress) {
+            setFocus(Qt::MouseFocusReason);
         }
 
         QMouseEvent mappedEvent(type, localPos, localPos,
