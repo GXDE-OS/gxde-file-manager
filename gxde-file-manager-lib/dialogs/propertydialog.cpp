@@ -84,6 +84,29 @@
 
 #include <models/trashfileinfo.h>
 
+namespace {
+
+// DTK2 的 DBaseExpand 主题（Dtk--Widget--DBaseExpand.theme）给展开内容区
+// （ContentLoader）写死了不透明的白色背景。属性对话框在 Wayland 下是毛玻璃
+// 表面，这块白底会在「属性信息」等展开区域显示成一块突兀的白色矩形。
+// 这里把内容区自身的背景清掉，让它跟随对话框的磨砂背景。
+void clearExpandContentBackground(DArrowLineExpand *expand)
+{
+    if (!expand)
+        return;
+
+    const auto children = expand->findChildren<QWidget *>();
+    for (QWidget *child : children) {
+        if (qstrcmp(child->metaObject()->className(), "Dtk::Widget::ContentLoader") != 0)
+            continue;
+
+        child->setAutoFillBackground(false);
+        child->setStyleSheet(QStringLiteral("background: transparent;"));
+    }
+}
+
+} // namespace
+
 class DFProgressBar : public QProgressBar
 {
 protected:
@@ -769,6 +792,7 @@ void PropertyDialog::loadPluginExpandWidgets()
     QList<PropertyDialogExpandInfoInterface *> plugins = PluginManager::instance()->getExpandInfoInterfaces();
     foreach (PropertyDialogExpandInfoInterface *plugin, plugins) {
         DArrowLineExpand *expand = new DArrowLineExpand;
+        clearExpandContentBackground(expand);
         QWidget *frame = plugin->expandWidget(m_url.toString());
         if (!frame) {
             continue;
@@ -798,6 +822,7 @@ DExpandGroup *PropertyDialog::addExpandWidget(const QStringList &titleList)
 
     for (const QString &title : titleList) {
         DArrowLineExpand *expand = new DArrowLineExpand;
+        clearExpandContentBackground(expand);
 
         expand->setTitle(title);
         expand->setFixedHeight(30);
