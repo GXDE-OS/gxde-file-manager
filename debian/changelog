@@ -1,9 +1,13 @@
-gxde-file-manager (6.4.32) UNRELEASED; urgency=medium
+gxde-file-manager (6.4.33) UNRELEASED; urgency=medium
 
+  [ shenmo ]
   * 移除热区设置里右上角的「关闭当前窗口」预设：该动作已不再使用，
     四个角现在提供同一套可选动作
 
- -- shenmo <shenmo@spark-app.store>  Sun, 06 Dec 2026 19:12:00 +0800
+  [ gfdgd_xi ]
+  * fix(desktop): restore Wayland desktop keyboard focus and arrow navigation (#4)
+
+ -- gfdgd_xi <3025613752@qq.com>  Sun, 13 Dec 2026 13:30:00 +0800
 
 gxde-file-manager (6.4.31) UNRELEASED; urgency=medium
 
