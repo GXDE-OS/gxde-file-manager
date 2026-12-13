@@ -1314,7 +1314,7 @@ bool CanvasGridView::event(QEvent *event)
     if (event->type() == QEvent::FontChange) {
         updateCanvas();
     } else if (event->type() == QEvent::WindowActivate
-               && DApplication::isWayland()) {
+               && Wayland::LayerShellHelper::isWayland()) {
         // The compositor can activate our layer surface without a mouse press,
         // even though it was shown with WA_ShowWithoutActivating.
         if (!hasFocus() && !itemDelegate()->editingIndex().isValid()) {

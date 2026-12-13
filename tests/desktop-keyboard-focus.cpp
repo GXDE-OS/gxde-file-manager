@@ -25,12 +25,6 @@ public:
 };
 }
 
-class DApplication
-{
-public:
-    static bool isWayland() { return Wayland::LayerShellHelper::isWayland(); }
-};
-
 namespace DFMGlobal {
 bool keyCtrlIsPressed() { return QApplication::keyboardModifiers().testFlag(Qt::ControlModifier); }
 bool keyShiftIsPressed() { return QApplication::keyboardModifiers().testFlag(Qt::ShiftModifier); }
