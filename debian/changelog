@@ -1,3 +1,14 @@
+gxde-file-manager (6.4.35) UNRELEASED; urgency=medium
+
+  * 修复打开图片较多的文件夹时容易崩溃的问题：缩略图生成线程此前直接
+    执行 DFileInfo 的回调，在非 GUI 线程修改主线程正在绘制的 QIcon 状态；
+    createThumbnailFinished 信号的处理也没有指定线程，会直接在缩略图线
+    程里刷新文件模型。现在这些回调与信号处理统一排队到 GUI 线程执行，并
+    为缩略图队列的取消集合和 MIME 快捷缓存补上锁，避免大量图片的缩略图
+    密集完成、取消时出现 QIcon / QObject 相关的随机崩溃
+
+ -- shenmo <shenmo@spark-app.store>  Wed, 16 Dec 2026 21:20:00 +0800
+
 gxde-file-manager (6.4.34) UNRELEASED; urgency=medium
 
   * 修复属性窗口「基本信息」等展开区域显示为一块不透明白色背景的问题：
