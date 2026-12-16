@@ -1127,9 +1127,14 @@ DUrl GvfsMountManager::getRealMountUrl(const QDiskInfo &info)
         // actually handle.
         MountPointUrl = DUrl::fromLocalFile(mounted_root_uri);
     } else {
-        if ((info.type() != "native" &&
+        // AFC volumes are reported as native devices, but their mounted root
+        // is an afc:// URL.  Map them to the gvfs FUSE path below, just like
+        // gphoto2/MTP devices, otherwise the file manager tries to open the
+        // unhandled afc:// scheme and cannot enter the device storage.
+        const bool isAfcDevice = info.id_filesystem().startsWith("afc:");
+        if ((isAfcDevice || (info.type() != "native" &&
              info.type() != "removable" &&
-             info.type() != "dvd") && !info.id_filesystem().isEmpty()){
+             info.type() != "dvd")) && !info.id_filesystem().isEmpty()){
             if (info.type() == "network"){
                 MountPointUrl = DUrl::fromLocalFile(QString("%1/%2%3").arg(path, info.id_filesystem(), DUrl(info.default_location()).path()));
             }else{
