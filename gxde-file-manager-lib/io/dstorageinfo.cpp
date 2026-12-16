@@ -22,6 +22,8 @@
 
 #include "dstorageinfo.h"
 
+#include <QFile>
+#include <QFileInfo>
 #include <QRegularExpression>
 
 DFM_BEGIN_NAMESPACE
@@ -325,6 +327,32 @@ bool DStorageInfo::isLocalDevice(const QString &path)
         return false;
 
     return DStorageInfo(path).device().startsWith("/dev/");
+}
+
+bool DStorageInfo::isRemoteOrOpticalDevice(const QString &path)
+{
+    static QRegularExpression gvfsRegExp("^/run/user/\\d+/gvfs/.+$",
+                                         QRegularExpression::DotMatchesEverythingOption
+                                         | QRegularExpression::DontCaptureOption);
+
+    if (gvfsRegExp.match(path, 0, QRegularExpression::NormalMatch,
+                         QRegularExpression::DontCheckSubjectStringMatchOption).hasMatch()) {
+        return true;
+    }
+
+    const DStorageInfo storageInfo(path);
+    const QByteArray device = storageInfo.device();
+
+    if (!device.startsWith("/dev/"))
+        return true;
+
+    // Linux exposes the SCSI device type at sysfs; cdrom devices use type 5.
+    const QString deviceName = QFileInfo(QFile::decodeName(device)).fileName();
+    QFile typeFile(QStringLiteral("/sys/class/block/%1/device/type").arg(deviceName));
+    if (!typeFile.open(QIODevice::ReadOnly | QIODevice::Text))
+        return false;
+
+    return typeFile.readAll().trimmed() == QByteArrayLiteral("5");
 }
 
 bool DStorageInfo::isLowSpeedDevice(const QString &path)

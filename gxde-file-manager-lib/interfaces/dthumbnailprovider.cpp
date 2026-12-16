@@ -208,7 +208,8 @@ bool DThumbnailProvider::hasThumbnail(const QFileInfo &info) const
     if (mime.name().startsWith("video/") && FileJob::CopyingFiles.contains(DUrl::fromLocalFile(info.filePath())))
         return false;
 
-    if (mime.name().startsWith("video/") && FileUtils::isGvfsMountFile(info.absoluteFilePath()))
+    if (mime.name().startsWith("video/") && FileUtils::isGvfsMountFile(info.absoluteFilePath())
+            && !DFMApplication::genericAttribute(DFMApplication::GA_PreviewFileThumbnailOnOpticalAndRemote).toBool())
         return false;
 
     if (fileSize > sizeLimit(mime) && !mime.name().startsWith("video/"))

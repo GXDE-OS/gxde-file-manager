@@ -20,6 +20,7 @@
         "PreviewImage": true,
         "PreviewVideo": true,
         "PreviewFileThumbnail": true,
+        "PreviewFileThumbnailOnOpticalAndRemote": false,
         "AutoMount": true,
         "AutoMountAndOpen": false,
         "OverrideFileChooserDialog": true,

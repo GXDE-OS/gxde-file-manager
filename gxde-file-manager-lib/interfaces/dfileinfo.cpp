@@ -869,8 +869,13 @@ QIcon DFileInfo::fileIcon() const
 #ifdef DFM_MINIMUM
     d->hasThumbnail = 0;
 #else
-    if (d->hasThumbnail < 0)
-        d->hasThumbnail = DStorageInfo::isLocalDevice(absoluteFilePath()) && DThumbnailProvider::instance()->hasThumbnail(d->fileInfo);
+    if (d->hasThumbnail < 0) {
+        const bool isRemoteOrOptical = DStorageInfo::isRemoteOrOpticalDevice(absoluteFilePath());
+        const bool allowRemoteOrOptical = DFMApplication::genericAttribute(
+                    DFMApplication::GA_PreviewFileThumbnailOnOpticalAndRemote).toBool();
+        d->hasThumbnail = (!isRemoteOrOptical || allowRemoteOrOptical)
+                && DThumbnailProvider::instance()->hasThumbnail(d->fileInfo);
+    }
 #endif
     if (d->needThumbnail || d->hasThumbnail > 0) {
         d->needThumbnail = true;

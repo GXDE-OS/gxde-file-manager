@@ -73,6 +73,7 @@ public:
     static bool inSameDevice(QString path1, QString path2, PathHints hints = PathHints());
     static bool inSameDevice(const DUrl &url1, const DUrl &url2, PathHints hints = PathHints());
     static bool isLocalDevice(const QString &path);
+    static bool isRemoteOrOpticalDevice(const QString &path);
     static bool isLowSpeedDevice(const QString &path);
 
 private:

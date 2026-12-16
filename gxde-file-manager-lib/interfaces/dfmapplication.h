@@ -85,7 +85,8 @@ public:
         GA_showRightViewDetails, // 显示右侧详情窗口
         GA_ShowHoverBox, // 鼠标悬停时显示类似 Windows 的高亮边框（默认开启）
         GA_ShowLeftSideBar, // 显示左侧边栏
-        GA_PreviewFileThumbnail // 文件图标显示文件内容（缩略图）总开关
+        GA_PreviewFileThumbnail, // 文件图标显示文件内容（缩略图）总开关
+        GA_PreviewFileThumbnailOnOpticalAndRemote // 允许在光盘和远端位置生成缩略图
     };
 
     Q_ENUM(GenericAttribute)

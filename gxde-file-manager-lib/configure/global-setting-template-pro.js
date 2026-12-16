@@ -204,6 +204,12 @@
                             "default": true
                         },
                         {
+                            "key": "optical_remote_thumbnail_preview",
+                            "text": qsTranslate("GenerateSettingTranslate", "Show thumbnails on optical discs and remote locations"),
+                            "type": "checkbox",
+                            "default": false
+                        },
+                        {
                             "key": "compress_file_preview",
                             "text": qsTranslate("GenerateSettingTranslate", "Compress file preview"),
                             "type": "checkbox",

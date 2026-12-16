@@ -85,6 +85,7 @@ void DFMApplicationPrivate::_q_onSettingsValueChanged(const QString &group, cons
         case DFMApplication::GA_PreviewTextFile:
         case DFMApplication::GA_PreviewVideo:
         case DFMApplication::GA_PreviewFileThumbnail:
+        case DFMApplication::GA_PreviewFileThumbnailOnOpticalAndRemote:
             Q_EMIT self->previewAttributeChanged(ga, value.toBool());
             break;
         case DFMApplication::GA_ShowedHiddenFiles:
