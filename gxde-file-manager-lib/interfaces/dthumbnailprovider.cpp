@@ -48,6 +48,8 @@
 #include <QProcess>
 #include <QDebug>
 #include <QSettings>
+#include <QCoreApplication>
+#include <QMutex>
 
 // use original poppler api
 #include <poppler-document.h>
@@ -83,6 +85,7 @@ public:
     DMimeDatabase mimeDatabase;
 
     static QSet<QString> hasThumbnailMimeHash;
+    static QMutex hasThumbnailMimeHashMutex;
 
     struct ProduceInfo {
         QFileInfo fileInfo;
@@ -104,6 +107,7 @@ public:
 };
 
 QSet<QString> DThumbnailProviderPrivate::hasThumbnailMimeHash;
+QMutex DThumbnailProviderPrivate::hasThumbnailMimeHashMutex;
 
 DThumbnailProviderPrivate::DThumbnailProviderPrivate(DThumbnailProvider *qq)
     : q_ptr(qq)
@@ -235,24 +239,30 @@ bool DThumbnailProvider::hasThumbnail(const QMimeType &mimeType) const
         return false;
     }
 
-    if (DThumbnailProviderPrivate::hasThumbnailMimeHash.contains(mime))
-        return true;
+    {
+        // hasThumbnail() is called from both the GUI thread and the thumbnail
+        // producer thread, so the cache must be protected.
+        QMutexLocker locker(&DThumbnailProviderPrivate::hasThumbnailMimeHashMutex);
 
-    if (Q_LIKELY(mime.startsWith("image") || mime.startsWith("video/"))) {
-        DThumbnailProviderPrivate::hasThumbnailMimeHash.insert(mime);
+        if (DThumbnailProviderPrivate::hasThumbnailMimeHash.contains(mime))
+            return true;
 
-        return true;
-    }
+        if (Q_LIKELY(mime.startsWith("image") || mime.startsWith("video/"))) {
+            DThumbnailProviderPrivate::hasThumbnailMimeHash.insert(mime);
 
-    if (Q_LIKELY(mime == "text/plain" || mime == "application/pdf"
-            || mime == "application/ofd"
-//            || mime == "application/vnd.adobe.flash.movie"
-            || mime == "application/vnd.rn-realmedia"
-            || mime == "application/vnd.ms-asf"
-            || mime == "application/mxf")) {
-        DThumbnailProviderPrivate::hasThumbnailMimeHash.insert(mime);
+            return true;
+        }
 
-        return true;
+        if (Q_LIKELY(mime == "text/plain" || mime == "application/pdf"
+                || mime == "application/ofd"
+//                || mime == "application/vnd.adobe.flash.movie"
+                || mime == "application/vnd.rn-realmedia"
+                || mime == "application/vnd.ms-asf"
+                || mime == "application/mxf")) {
+            DThumbnailProviderPrivate::hasThumbnailMimeHash.insert(mime);
+
+            return true;
+        }
     }
 
     if (DTK_WIDGET_NAMESPACE::DThumbnailProvider::instance()->hasThumbnail(mimeType))
@@ -671,11 +681,9 @@ void DThumbnailProvider::removeInProduceQueue(const QFileInfo &info, DThumbnailP
 {
     Q_D(DThumbnailProvider);
 
-    if (isRunning()) {
-        QWriteLocker locker(&d->dataReadWriteLock);
-        Q_UNUSED(locker)
-    }
-
+    // The producer thread reads/removes entries from this set while holding
+    // the same lock.
+    QWriteLocker locker(&d->dataReadWriteLock);
     d->discardedProduceInfos.insert(qMakePair(info.absoluteFilePath(), size));
 }
 
@@ -757,8 +765,17 @@ void DThumbnailProvider::run()
 
         const QString &thumbnail = createThumbnail(task.fileInfo, task.size);
 
-        if (task.callback)
-            task.callback(thumbnail);
+        if (task.callback) {
+            // DFileInfo's callback updates its QIcon and other state that the
+            // GUI thread reads while painting. QIcon is not thread-safe, so
+            // execute the callback in the GUI thread instead of here.
+            const DThumbnailProvider::CallBack callback = task.callback;
+            const QString thumbnailPath = thumbnail;
+
+            QMetaObject::invokeMethod(qApp, [callback, thumbnailPath] {
+                callback(thumbnailPath);
+            }, Qt::QueuedConnection);
+        }
     }
 }
 

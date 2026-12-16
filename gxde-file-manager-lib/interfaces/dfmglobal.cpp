@@ -414,7 +414,11 @@ void DFMGlobal::initTagManagerConnect()
 
 void DFMGlobal::initThumbnailConnection()
 {
-    connect(DThumbnailProvider::instance(), &DThumbnailProvider::createThumbnailFinished, [ = ] (const QString &filePath) {
+    // The signal is emitted from the thumbnail producer thread. Running this
+    // handler there would create file infos and emit model update signals off
+    // the GUI thread, which races with the view and its items.
+    connect(DThumbnailProvider::instance(), &DThumbnailProvider::createThumbnailFinished,
+            qApp, [ = ] (const QString &filePath) {
         const DUrl &fileUrl = DUrl::fromLocalFile(filePath);
 
         const DAbstractFileInfoPointer &fileInfo = DFileService::instance()->createFileInfo(nullptr, fileUrl);
@@ -423,7 +427,7 @@ void DFMGlobal::initThumbnailConnection()
             return;
 
         DAbstractFileWatcher::ghostSignal(fileInfo->parentUrl(), &DAbstractFileWatcher::fileAttributeChanged, fileUrl);
-    });
+    }, Qt::QueuedConnection);
 }
 
 QString DFMGlobal::getUser()
