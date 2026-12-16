@@ -175,7 +175,10 @@ void GvfsMountClient::mount_done_cb(GObject *object, GAsyncResult *res, gpointer
 
 static QJsonObject requestPasswordDialog(WId parentWindowId, bool showDomainLine, const QJsonObject &data)
 {
-    MountAskPasswordDialog askPasswordDialog(WindowManager::getWindowById(parentWindowId));
+    QWidget *parent = WindowManager::getWindowById(parentWindowId);
+    if (!parent)
+        parent = WindowManager::getActiveWindow();
+    MountAskPasswordDialog askPasswordDialog(parent);
 
     askPasswordDialog.setLoginData(data);
     askPasswordDialog.setDomainLineVisible(showDomainLine);
@@ -270,7 +273,10 @@ void GvfsMountClient::ask_password_cb(GMountOperation *op, const char *message, 
 
 static int requestAnswerDialog(WId parentWindowId, const QString& message, QStringList choices)
 {
-    DDialog askQuestionDialog(WindowManager::getWindowById(parentWindowId));
+    QWidget *parent = WindowManager::getWindowById(parentWindowId);
+    if (!parent)
+        parent = WindowManager::getActiveWindow();
+    DDialog askQuestionDialog(parent);
 
     askQuestionDialog.setMessage(message);
     askQuestionDialog.addButtons(choices);

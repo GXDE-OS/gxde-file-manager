@@ -363,6 +363,13 @@ QIcon UDiskDeviceInfo::fileIcon(int width, int height) const
 #define QResIcon( freedesktop_icon_name, res_icon_name ) \
     QIcon::fromTheme( freedesktop_icon_name , QIcon(svgToHDPIPixmap(":/devices/images/device/" res_icon_name "-256px.svg", width, height)))
 
+    // The volume icon is the most reliable indication for optical media. Some
+    // paths still classify the mounted volume as generic removable media.
+    if (m_diskInfo.iconName().startsWith("media-optical")
+            || m_diskInfo.iconName().startsWith("drive-optical")) {
+        return QResIcon("drive-optical", "media-dvd");
+    }
+
     if (getType() == "native") {
         return QResIcon("drive-harddisk", "drive-harddisk");
     } else if (getType() == "removable") {
@@ -534,4 +541,3 @@ bool UDiskDeviceInfo::exists() const
 
     return true;
 }
-

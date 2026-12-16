@@ -46,6 +46,7 @@
 #include "ddiskmanager.h"
 #include "dblockdevice.h"
 #include "ddiskdevice.h"
+#include "views/windowmanager.h"
 
 #include <QThread>
 #include <QApplication>
@@ -383,7 +384,8 @@ QDiskInfo GvfsMountManager::qVolumeToqDiskInfo(const QVolume &volume)
     if (Drives.contains(volume.drive_unix_device())){
         const QDrive& drive = Drives.value(volume.drive_unix_device());
         if (drive.is_removable()){
-            diskInfo.setType("removable");
+            if (diskInfo.type() != "dvd")
+                diskInfo.setType("removable");
             diskInfo.setIs_removable(true);
         }
     }
@@ -745,7 +747,7 @@ void GvfsMountManager::ask_password_cb(GMountOperation *op, const char *message,
         if (messageList.count() >= 2){
             tipMessage = messageList.at(1);
         }
-        mountSecretDiskAskPasswordDialog = new MountSecretDiskAskPasswordDialog(tipMessage);
+        mountSecretDiskAskPasswordDialog = new MountSecretDiskAskPasswordDialog(tipMessage, WindowManager::getActiveWindow());
         int code = mountSecretDiskAskPasswordDialog->exec();
         QString p = mountSecretDiskAskPasswordDialog->password();
         if (code == 0){
@@ -798,9 +800,16 @@ QDiskInfo GvfsMountManager::getDiskInfo(const QString &path)
 
 bool GvfsMountManager::isDVD(const QVolume &volume)
 {
-    if (volume.drive().isValid() && volume.unix_device().startsWith("/dev/sr")){
+    if (!volume.drive().isValid())
+        return false;
+
+    if (volume.unix_device().startsWith("/dev/sr"))
         return true;
-    }
+
+    if (volume.icons().join(' ').contains("media-optical")
+            || volume.drive().icons().join(' ').contains("drive-optical"))
+        return true;
+
     return false;
 }
 
@@ -1343,7 +1352,8 @@ void GvfsMountManager::unmount_mounted(const QString &mounted_root_uri)
                 user_name = fileInfo.baseName();
             }
 
-            DDialog error_dilaog(tr("The disk is mounted by user \"%1\", you cannot unmount it.").arg(user_name), QString(" "));
+            DDialog error_dilaog(tr("The disk is mounted by user \"%1\", you cannot unmount it.").arg(user_name), QString(" "),
+                                 WindowManager::getActiveWindow());
 
             error_dilaog.setIcon(QIcon::fromTheme("dialog-error"), QSize(64, 64));
             error_dilaog.addButton(tr("Confirm"), true, DDialog::ButtonRecommend);
@@ -1353,7 +1363,8 @@ void GvfsMountManager::unmount_mounted(const QString &mounted_root_uri)
             return;
         }
 
-        DDialog error_dilaog(tr("Cannot find the mounting device"), QString(error->message));
+        DDialog error_dilaog(tr("Cannot find the mounting device"), QString(error->message),
+                             WindowManager::getActiveWindow());
 
         error_dilaog.setIcon(QIcon::fromTheme("dialog-error"), QSize(64, 64));
         error_dilaog.addButton(tr("Confirm"), true, DDialog::ButtonRecommend);
@@ -1382,7 +1393,8 @@ void GvfsMountManager::unmount_done_cb(GObject *object, GAsyncResult *res, gpoin
     succeeded = g_mount_unmount_with_operation_finish (G_MOUNT (object), res, &error);
 
     if (!succeeded) {
-        DDialog error_dilaog(tr("Cannot unmount the device"), QString(error->message));
+        DDialog error_dilaog(tr("Cannot unmount the device"), QString(error->message),
+                             WindowManager::getActiveWindow());
 
         error_dilaog.setIcon(QIcon::fromTheme("dialog-error"), QSize(64, 64));
         error_dilaog.addButton(tr("Confirm"), true, DDialog::ButtonRecommend);
@@ -1503,7 +1515,7 @@ void GvfsMountManager::eject_with_device_file_cb(GObject *object, GAsyncResult *
 
     if (!succeeded) {
         DDialog error_dilaog(tr("Cannot eject the device \"%1\"").arg(g_volume_get_identifier(volume, G_VOLUME_IDENTIFIER_KIND_UNIX_DEVICE)),
-                             QString(error->message));
+                             QString(error->message), WindowManager::getActiveWindow());
 
         error_dilaog.setIcon(QIcon::fromTheme("dialog-error"), QSize(64, 64));
         error_dilaog.addButton(tr("Confirm"), true, DDialog::ButtonRecommend);
@@ -1534,7 +1546,8 @@ void GvfsMountManager::eject_mounted(const QString &mounted_root_uri)
 
     mount = g_file_find_enclosing_mount (file, nullptr, &error);
     if (mount == nullptr) {
-        DDialog error_dilaog(tr("Cannot find the mounting device"), QString(error->message));
+        DDialog error_dilaog(tr("Cannot find the mounting device"), QString(error->message),
+                             WindowManager::getActiveWindow());
 
         error_dilaog.setIcon(QIcon::fromTheme("dialog-error"), QSize(64, 64));
         error_dilaog.addButton(tr("Confirm"), true, DDialog::ButtonRecommend);

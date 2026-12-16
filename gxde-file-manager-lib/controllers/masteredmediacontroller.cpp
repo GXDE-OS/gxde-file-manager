@@ -15,6 +15,7 @@
 #include "private/dabstractfilewatcher_p.h"
 #include "disomaster.h"
 #include "shutil/fileutils.h"
+#include "views/windowmanager.h"
 
 #include <QRegularExpression>
 #include <QStandardPaths>
@@ -359,7 +360,7 @@ DUrlList MasteredMediaController::pasteFile(const QSharedPointer<DFMPasteEvent> 
             int r = DThreadUtil::runInMainThread(dialogManager, &DialogManager::showOpticalImageOpSelectionDialog, DFMUrlBaseEvent(event->sender(), dst));
             if (r == 1) {
                 DThreadUtil::runInMainThread([=] {
-                    QScopedPointer<BurnOptDialog> bd(new BurnOptDialog(dev));
+                    QScopedPointer<BurnOptDialog> bd(new BurnOptDialog(dev, WindowManager::getActiveWindow()));
                     bd->setISOImage(src.front());
                     bd->exec();
                 });

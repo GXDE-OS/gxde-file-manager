@@ -47,6 +47,7 @@
 #include "shutil/fileutils.h"
 #include "dialogs/dialogmanager.h"
 #include "singleton.h"
+#include "views/windowmanager.h"
 
 class ErrorHandle : public DFileCopyMoveJob::Handle
 {
@@ -82,7 +83,8 @@ public:
             m_taskWidget->showConflict();
             break;
         case DFileCopyMoveJob::UnknowUrlError: {
-            DDialog dialog("error", QCoreApplication::translate("DTaskDialog", "This action is not supported"));
+            DDialog dialog("error", QCoreApplication::translate("DTaskDialog", "This action is not supported"),
+                           WindowManager::getActiveWindow());
             dialog.setIcon(QIcon::fromTheme("dialog-error"), QSize(64, 64));
             dialog.exec();
         }

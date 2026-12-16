@@ -114,7 +114,10 @@ bool hasFileManagerParent(QWidget *parent)
 // dialogs keep the work-area centering.
 DFileManagerWindow *fileManagerWindowFor(const DFMEvent &event)
 {
-    return qobject_cast<DFileManagerWindow *>(WindowManager::getWindowById(event.windowId()));
+    if (DFileManagerWindow *window = qobject_cast<DFileManagerWindow *>(WindowManager::getWindowById(event.windowId())))
+        return window;
+
+    return qobject_cast<DFileManagerWindow *>(WindowManager::getActiveWindow());
 }
 
 // Wayland gives a client no way to place its own toplevel, so the property
@@ -387,7 +390,7 @@ void DialogManager::abortJobByDestinationUrl(const DUrl &url)
 
 void DialogManager::showCopyMoveToSelfDialog(const QMap<QString, QString> &jobDetail)
 {
-    DDialog d;
+    DDialog d(WindowManager::getActiveWindow());
     d.setTitle(tr("Operation failed!"));
     d.setMessage(tr("Target folder is inside the source folder!"));
     QStringList buttonTexts;
@@ -411,6 +414,8 @@ void DialogManager::showUrlWrongDialog(const DUrl &url)
 int DialogManager::showRunExcutableScriptDialog(const DUrl &url, quint64 winId)
 {
     QWidget *parent = WindowManager::getWindowById(winId);
+    if (!parent)
+        parent = WindowManager::getActiveWindow();
     DDialog d(parent);
     int maxDisplayNameLength = 250;
     QString _fileDisplayName = QFileInfo(url.path()).fileName();
@@ -441,6 +446,8 @@ int DialogManager::showRunExcutableScriptDialog(const DUrl &url, quint64 winId)
 int DialogManager::showRunExcutableFileDialog(const DUrl &url, quint64 winId)
 {
     QWidget *parent = WindowManager::getWindowById(winId);
+    if (!parent)
+        parent = WindowManager::getActiveWindow();
     DDialog d(parent);
     const DAbstractFileInfoPointer &pfileInfo = fileService->createFileInfo(this, url);
     int maxDisplayNameLength = 200;
@@ -465,6 +472,8 @@ int DialogManager::showRunExcutableFileDialog(const DUrl &url, quint64 winId)
 int DialogManager::showAskIfAddExcutableFlagAndRunDialog(const DUrl &url, quint64 winId)
 {
     QWidget *parent = WindowManager::getWindowById(winId);
+    if (!parent)
+        parent = WindowManager::getActiveWindow();
     DDialog d(parent);
     const DAbstractFileInfoPointer &pfileInfo = fileService->createFileInfo(this, url);
     // i18n text from: https://github.com/linuxdeepin/internal-discussion/issues/456 , seems a little weird..
@@ -484,7 +493,10 @@ int DialogManager::showAskIfAddExcutableFlagAndRunDialog(const DUrl &url, quint6
 
 int DialogManager::showRenameNameSameErrorDialog(const QString &name, const DFMEvent &event)
 {
-    DDialog d(WindowManager::getWindowById(event.windowId()));
+    QWidget *parent = WindowManager::getWindowById(event.windowId());
+    if (!parent)
+        parent = WindowManager::getActiveWindow();
+    DDialog d(parent);
     QFontMetrics fm(d.font());
     d.setTitle(tr("\"%1\" already exists, please use another name.").arg(fm.elidedText(name, Qt::ElideMiddle, 150)));
     QStringList buttonTexts;
@@ -505,7 +517,7 @@ int DialogManager::showOpticalBlankConfirmationDialog(const DFMUrlBaseEvent &eve
     QStringList buttonTexts;
     buttonTexts << tr("Cancel") << tr("Erase");
 
-    DDialog d;
+    DDialog d(fileManagerWindowFor(event));
 
     if (!d.parentWidget()) {
         d.setWindowFlags(d.windowFlags() | Qt::WindowStaysOnTopHint);
@@ -531,7 +543,7 @@ int DialogManager::showOpticalImageOpSelectionDialog(const DFMUrlBaseEvent &even
     QStringList buttonTexts;
     buttonTexts << tr("Cancel") << tr("Burn image") << tr("Burn files");
 
-    DDialog d;
+    DDialog d(fileManagerWindowFor(event));
 
     if (!d.parentWidget()) {
         d.setWindowFlags(d.windowFlags() | Qt::WindowStaysOnTopHint);
@@ -551,7 +563,7 @@ int DialogManager::showOpticalImageOpSelectionDialog(const DFMUrlBaseEvent &even
 
 void DialogManager::showOpticalJobFailureDialog(int type, const QString &err, const QStringList &details)
 {
-    DDialog d;
+    DDialog d(WindowManager::getActiveWindow());
     d.setIcon(QIcon::fromTheme("dialog-error"), QSize(64,64));
     QString failure_type;
     switch (type) {
@@ -598,7 +610,7 @@ void DialogManager::showOpticalJobFailureDialog(int type, const QString &err, co
 
 void DialogManager::showOpticalJobCompletionDialog(const QString& msg, const QString& icon)
 {
-    DDialog d;
+    DDialog d(WindowManager::getActiveWindow());
     d.setIcon(QIcon::fromTheme(icon), QSize(64,64));
     d.setTitle(msg);
     d.addButton(tr("OK"), true, DDialog::ButtonRecommend);
@@ -675,7 +687,10 @@ int DialogManager::showDeleteFilesClearTrashDialog(const DFMUrlListBaseEvent &ev
 
 int DialogManager::showRemoveBookMarkDialog(const DFMEvent &event)
 {
-    DDialog d(WindowManager::getWindowById(event.windowId()));
+    QWidget *parent = WindowManager::getWindowById(event.windowId());
+    if (!parent)
+        parent = WindowManager::getActiveWindow();
+    DDialog d(parent);
     d.setTitle(tr("Sorry, unable to locate your bookmark directory, remove it?"));
     d.setMessage(" ");
     QStringList buttonTexts;
@@ -852,7 +867,7 @@ void DialogManager::showDiskErrorDialog(const QString &id, const QString &errorT
     UDiskDeviceInfoPointer info = deviceListener->getDevice(id);
 
     if (info) {
-        DDialog d;
+        DDialog d(WindowManager::getActiveWindow());
         d.setTitle(tr("Disk is busy, cannot unmount now"));
         d.setMessage(tr("Name: ") + info->fileDisplayName()/* + ", " + tr("Path: ") + info->getPath()*/);
         QStringList buttonTexts;
@@ -878,7 +893,7 @@ void DialogManager::showBreakSymlinkDialog(const QString &targetName, const DUrl
 {
     const DAbstractFileInfoPointer &fileInfo = DFileService::instance()->createFileInfo(this, linkfile);
 
-    DDialog d;
+    DDialog d(WindowManager::getActiveWindow());
     QString warnText = tr("%1 that this shortcut refers to has been changed or moved");
     QFontMetrics fm(d.font());
     QString _targetName = fm.elidedText(targetName, Qt::ElideMiddle, 120);
@@ -975,7 +990,7 @@ void DialogManager::showDiskSpaceOutOfUsedDialogLater()
 
 void DialogManager::showDiskSpaceOutOfUsedDialog()
 {
-    DDialog d;
+    DDialog d(WindowManager::getActiveWindow());
     d.setIcon(m_dialogWarningIcon, QSize(64, 64));
     d.setTitle(tr("Target disk doesn't have enough space, unable to copy!"));
     d.addButton(tr("OK"));
@@ -988,7 +1003,7 @@ void DialogManager::showDiskSpaceOutOfUsedDialog()
 
 void DialogManager::show4gFat32Dialog()
 {
-    DDialog d;
+    DDialog d(WindowManager::getActiveWindow());
     d.setTitle(tr("Failed, file size must be less than 4GB."));
     d.setIcon(m_dialogWarningIcon, QSize(64, 64));
     d.addButton(tr("OK"), true, DDialog::ButtonRecommend);
@@ -997,7 +1012,7 @@ void DialogManager::show4gFat32Dialog()
 
 void DialogManager::showFailToCreateSymlinkDialog(const QString &errorString)
 {
-    DDialog d;
+    DDialog d(WindowManager::getActiveWindow());
     d.setTitle(tr("Fail to create symlink, cause:") + errorString);
     d.setIcon(m_dialogWarningIcon, QSize(64, 64));
     d.addButton(tr("OK"), true, DDialog::ButtonRecommend);
@@ -1006,7 +1021,7 @@ void DialogManager::showFailToCreateSymlinkDialog(const QString &errorString)
 
 void DialogManager::showMoveToTrashConflictDialog(const DUrlList &urls)
 {
-    MoveToTrashConflictDialog d(0, urls);
+    MoveToTrashConflictDialog d(WindowManager::getActiveWindow(), urls);
     int code = d.exec();
     if (code == 1) {
         fileService->deleteFiles(this, urls, false);
@@ -1015,7 +1030,10 @@ void DialogManager::showMoveToTrashConflictDialog(const DUrlList &urls)
 
 void DialogManager::showDeleteSystemPathWarnDialog(quint64 winId)
 {
-    DDialog d(WindowManager::getWindowById(winId));
+    QWidget *parent = WindowManager::getWindowById(winId);
+    if (!parent)
+        parent = WindowManager::getActiveWindow();
+    DDialog d(parent);
     d.setTitle(tr("The selected files contain system file/directory, and it cannot be deleted"));
     d.setIcon(m_dialogWarningIcon, QSize(64, 64));
     d.addButton(tr("OK"), true, DDialog::ButtonRecommend);
@@ -1055,7 +1073,7 @@ void DialogManager::showFilePreviewDialog(const DUrlList &selectUrls, const DUrl
 
 void DialogManager::showRestoreFailedDialog(const DUrlList &urlList)
 {
-    DDialog d;
+    DDialog d(WindowManager::getActiveWindow());
     d.setTitle(tr("Operation failed!"));
     if (urlList.count() == 1) {
         d.setMessage(tr("Target file removed or location changed"));
@@ -1070,7 +1088,7 @@ void DialogManager::showRestoreFailedDialog(const DUrlList &urlList)
 void DialogManager::showRestoreFailedPerssionDialog(const QString &srcPath, const QString &targetPath)
 {
     qDebug() << srcPath << "restore to" << targetPath;
-    DDialog d;
+    DDialog d(WindowManager::getActiveWindow());
     d.setTitle(tr("Operation failed!"));
     d.setMessage(tr("You do not have permission to operate file/folder!"));
     d.setIcon(m_dialogWarningIcon, QSize(64, 64));
@@ -1183,7 +1201,7 @@ void DialogManager::showNtfsWarningDialog(const QDiskInfo &diskInfo)
                 isReadOnly = mountFileInfo.isReadable() && !QFileInfo(DUrl(diskInfo.mounted_root_uri()).toLocalFile()).isWritable();
                 qDebug() << DUrl(diskInfo.mounted_root_uri()).toLocalFile() << fstype << "isReadOnly:" << isReadOnly;
                 if (isReadOnly) {
-                    DDialog d;
+                    DDialog d(WindowManager::getActiveWindow());
                     QFrame *contentFrame = new QFrame;
 
                     QLabel *iconLabel = new QLabel;
@@ -1241,7 +1259,7 @@ void DialogManager::showNtfsWarningDialog(const QDiskInfo &diskInfo)
 
 void DialogManager::showErrorDialog(const QString &title, const QString &message)
 {
-    DDialog d(title, message);
+    DDialog d(title, message, WindowManager::getActiveWindow());
 
     d.setIcon(QIcon::fromTheme("dialog-error"), QSize(64, 64));
     d.addButton(tr("Confirm"), true, DDialog::ButtonRecommend);
@@ -1357,7 +1375,7 @@ void DialogManager::handleConflictRepsonseConfirmed(const QMap<QString, QString>
 
 int DialogManager::showMessageDialog(int messageLevel, const QString &message)
 {
-    DDialog d;
+    DDialog d(WindowManager::getActiveWindow());
     d.moveToCenter();
     d.setTitle(message);
     QStringList buttonTexts;
@@ -1381,7 +1399,7 @@ int DialogManager::showMessageDialog(int messageLevel, const QString &message)
 
 void DialogManager::showMultiFilesRenameDialog(const QList<DUrl> &selectedUrls)
 {
-    DDesktopRenameDialog renameDialog;
+    DDesktopRenameDialog renameDialog(WindowManager::getActiveWindow());
 
     renameDialog.moveToCenter();
     renameDialog.setDialogTitle(QObject::tr("Rename %1 Files").arg(QString::fromStdString(std::to_string(selectedUrls.size()))));
@@ -1417,7 +1435,7 @@ void DialogManager::showAddUserShareFailedDialog(const QString &sharePath)
 {
     (void)sharePath;
 
-    DDialog d;
+    DDialog d(WindowManager::getActiveWindow());
     d.setTitle(tr("Share folder can't be named after the current username"));
     d.setIcon(m_dialogWarningIcon, QSize(64, 64));
     d.addButton(tr("OK"), true, DDialog::ButtonRecommend);

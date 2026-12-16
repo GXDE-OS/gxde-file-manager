@@ -301,6 +301,32 @@ QWidget *WindowManager::getWindowById(quint64 winId)
     return Q_NULLPTR;
 }
 
+QWidget *WindowManager::getActiveWindow()
+{
+    QApplication *app = qobject_cast<QApplication *>(QCoreApplication::instance());
+    if (!app)
+        return nullptr;
+
+    if (QWidget *active = app->activeWindow()) {
+        for (QWidget *window = active; window; window = window->parentWidget()) {
+            if (qobject_cast<DFileManagerWindow *>(window))
+                return window;
+        }
+    }
+
+    // Background file operations can finish after the file manager loses
+    // activation. Fall back to a visible file manager window so their dialogs
+    // still get a transient parent instead of floating above it on Wayland.
+    const QHash<const QWidget *, quint64> windows = instance()->getWindows();
+    for (const QWidget *const widget : windows.keys()) {
+        QWidget *window = const_cast<QWidget *>(widget);
+        if (window && window->isVisible() && !window->isMinimized())
+            return window;
+    }
+
+    return nullptr;
+}
+
 void WindowManager::reastartAppProcess()
 {
     if (m_windows.count() == 0){

@@ -106,7 +106,7 @@ QMenu *DFMSideBarBookmarkItem::createStandardContextMenu() const
     menu->addAction(QStringLiteral("Debug Info"), [ = ]() {
         const DAbstractFileInfo * infoData = info.constData();
         const BookMark * bookmarkInfo = static_cast<const BookMark*>(infoData);
-        DDialog d;
+        DDialog d(window());
         QString messageLines;
         messageLines.append("Bookmark Url: " + url().toString() + "\n");
         messageLines.append(QStringLiteral("(i) Bookmark Exist: ") + (info->exists() ? "Y" : "N") + "\n");

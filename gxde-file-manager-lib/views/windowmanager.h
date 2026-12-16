@@ -53,6 +53,7 @@ public:
     static DUrl getUrlByWindowId(quint64 windowId);
 
     static bool tabAddableByWinId(const quint64& winId);
+    static QWidget *getActiveWindow();
 
     bool enableAutoQuit() const;
 
