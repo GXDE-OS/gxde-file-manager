@@ -1,3 +1,12 @@
+gxde-file-manager (6.4.38) UNRELEASED; urgency=medium
+
+  * 修复选中缩略图时附加图标（只读锁、链接、分享等）消失的问题：选中后
+    展开控件会接管绘制，缩略图按原比例生成、可能小于完整图标格，附加图标
+    落到了缩略图 pixmap 外被裁掉；现在先居中绘制到完整图标格再叠加附加图标，
+    保持图片比例不变
+
+ -- shenmo <shenmo@spark-app.store>  Fri, 18 Dec 2026 00:15:00 +0800
+
 gxde-file-manager (6.4.37) UNRELEASED; urgency=medium
 
   * 新增可配置的总开关“在光盘和远端位置显示缩略图”，默认关闭；关闭时
