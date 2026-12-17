@@ -701,8 +701,23 @@ QPixmap DIconItemDelegatePrivate::getFileIconPixmap(const QModelIndex &index, co
 {
     Q_Q(const DIconItemDelegate);
 
-    QPixmap pixmap = q->getIconPixmap(icon, icon_size, devicePixelRatio, mode);
+    QPixmap iconPixmap = q->getIconPixmap(icon, icon_size, devicePixelRatio, mode);
+
+    // Thumbnails keep their aspect ratio, so iconPixmap can be shorter or
+    // narrower than the icon cell. The additional icons are laid out relative
+    // to the full icon cell; draw the actual icon centered on such a cell
+    // first, otherwise the additional icons end up outside the pixmap and
+    // disappear when the selected item is rendered by ExpandedItem.
+    QPixmap pixmap(qRound(icon_size.width() * devicePixelRatio),
+                   qRound(icon_size.height() * devicePixelRatio));
+    pixmap.setDevicePixelRatio(devicePixelRatio);
+    pixmap.fill(Qt::transparent);
+
     QPainter painter(&pixmap);
+    const QSizeF iconLogicalSize = QSizeF(iconPixmap.size()) / iconPixmap.devicePixelRatio();
+    painter.drawPixmap(QPointF((icon_size.width() - iconLogicalSize.width()) / 2.0,
+                               (icon_size.height() - iconLogicalSize.height()) / 2.0),
+                       iconPixmap);
 
     /// draw file additional icon
 
