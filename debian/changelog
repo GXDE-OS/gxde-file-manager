@@ -1,3 +1,14 @@
+gxde-file-manager (6.4.37) UNRELEASED; urgency=medium
+
+  * 新增可配置的总开关“在光盘和远端位置显示缩略图”，默认关闭；关闭时
+    光盘和远端挂载目录不生成缩略图
+  * 修复光盘在文件管理器中显示为外置磁盘图标的问题：保留光驱的 dvd 类型，
+    并在只有卷图标名可判断时回退到光盘图标
+  * 修复弹窗存在时点击文件管理器区域导致文件管理器置顶且无法操作的问题：
+    无父窗口的模态对话框现在会绑定到当前文件管理器窗口
+
+ -- shenmo <shenmo@spark-app.store>  Thu, 17 Dec 2026 21:35:00 +0800
+
 gxde-file-manager (6.4.36) UNRELEASED; urgency=medium
 
   * 修复连接 Apple 设备后无法进入内部存储的问题：AFC 设备被报告为
