@@ -123,6 +123,51 @@ The executable binary file could be found at `/usr/bin/gxde-file-manager`
 
 Execute `gxde-file-manager`
 
+## Wallpaper APIs and custom wallpaper retention
+
+`gxde-desktop-panel` exposes wallpaper methods on the session bus
+(`com.deepin.dde.desktop`, `/com/deepin/dde/desktop`):
+
+- Manual/persistent: `SetWallpaper` (static) and `SetDynamicWallpaper` (video).
+  `persistWallpaperToLibrary` applies the 100 MiB (`100 * 1024 * 1024` bytes)
+  rule with library files first:
+  - files already inside `~/.config/deepin/dde-daemon/appearance/custom-wallpapers`
+    are never copied again; their mtime is refreshed and retention runs
+    (this applies to library files of any size, including `>= 100 MiB`);
+  - out-of-library files `< 100 MiB` are copied into the library (reusing an
+    existing library file refreshes its mtime) and retention runs;
+  - out-of-library files `>= 100 MiB` are **not copied** and do not trigger
+    cleanup: the panel references the original canonical path. `SetWallpaper`
+    skips deepin-daemon `Appearance.Set` for `>= 100 MiB` files (so old daemon
+    versions cannot copy them either) and uses the transient static apply path;
+    `SetDynamicWallpaper` never calls the daemon, records the current video path
+    in `~/.config/GXDE/dde-file-manager/dynamicWallpaper` and plays the persisted
+    result (library path for library/small files, original path for out-of-library
+    large files).
+- Carousel/temporary: `SetWallpaperTransient` and `SetDynamicWallpaperTransient`
+  never copy files into `custom-wallpapers` and never trigger cleanup.
+- Retention (Custom wallpapers retention v1): at most 10 top-level managed
+  image/video files are kept in `custom-wallpapers`. Files referenced by
+  `background-uris`, the current `dynamicWallpaper` video, library paths in
+  `categories.json`, and the current `keep` path are pinned; other managed
+  files are removed oldest-mtime-first. Reusing a library file refreshes its
+  mtime; cleanup failures only log a warning. Library files (including
+  `>= 100 MiB` files already in the library) refresh mtime and trigger
+  retention; only out-of-library `>= 100 MiB` files and transient APIs skip both
+  copy and cleanup.
+- Manual-source marker: manual desktop wallpaper/video setting records
+  `$HOME/.config/GXDE/dde-file-manager/lastWallpaperSource.json`
+  (`{"version":1,"path":"<canonical original path>","kind":"image"|"video","updated":<unix ms>}`,
+  atomic overwrite). It is written before persistence by `SetWallpaper`,
+  `SetDynamicWallpaper`, `FileUtils::setBackground` and
+  `FileUtils::setDynamicWallpaper`, so carousel plugins can recover the original
+  file path/name instead of the `custom-wallpapers` md5 copy. Transient APIs,
+  lock screen and screensaver do not write it; it lives outside
+  `custom-wallpapers` and is not part of retention.
+
+See [doc/notes/dynamic-wallpaper-dbus-api.md](doc/notes/dynamic-wallpaper-dbus-api.md)
+for the full DBus contract.
+
 ## Documentations
 
  - [Development Documentation](https://linuxdeepin.github.io/gxde-file-manager/)

@@ -740,6 +740,10 @@ bool FileUtils::setBackground(const QString &pictureFilePath)
     if (!pictureInfo.isFile() || !pictureInfo.isReadable())
         return false;
 
+    // 记录手动设置的原始图片路径标记（Wayland 直写/X11 daemon/大文件 transient 分支
+    // 都记录原路径，避免记录成 custom-wallpapers 库内路径）；锁屏 override 仍另行同步。
+    WallpaperUtils::recordManualWallpaperSource(pictureFilePath, QStringLiteral("image"));
+
     const QString platformName = QGuiApplication::platformName();
     const bool isWayland = platformName.contains(QStringLiteral("wayland"),
         Qt::CaseInsensitive)
@@ -768,10 +772,70 @@ bool FileUtils::setBackground(const QString &pictureFilePath)
             uris[0] = wallpaperUri;
 
         const bool ok = settings.trySet("backgroundUris", uris);
-        if (ok)
+        if (ok) {
             setGxdeLockWallpaperOverride(persisted);
+            // 仅实际拷入壁纸库（<100 MiB）时按统一保留策略清理 custom-wallpapers；
+            // 大文件/系统壁纸直接引用原路径，不拷贝也不触发清理
+            if (WallpaperUtils::isInWallpaperLibrary(persisted))
+                WallpaperUtils::pruneWallpaperLibrary(QStringList() << persisted);
+        }
 
         return ok;
+    }
+
+    // X11 下 >=100 MiB 的大文件同样不经过 deepin-daemon Appearance.Set
+    // （旧版 daemon 的 Prepare 会无视阈值把它拷入 custom-wallpapers）：
+    // 优先调用桌面面板 SetWallpaperTransient（停用动态壁纸、写 background-uris、
+    // 尽力同步 WM），面板不可用/调用失败时兜底直接写 gsettings（同样不拷贝）。
+    // 小文件保持原流程（daemon Prepare 复制 + Appearance.Set）。
+    if (pictureInfo.size() >= WallpaperUtils::wallpaperLibraryCopyLimitBytes) {
+        const QDBusConnection bus = QDBusConnection::sessionBus();
+        QDBusConnectionInterface *busIface = bus.interface();
+        if (busIface && busIface->isServiceRegistered(QStringLiteral("com.deepin.dde.desktop"))) {
+            QDBusMessage transientMsg = QDBusMessage::createMethodCall(
+                QStringLiteral("com.deepin.dde.desktop"),
+                QStringLiteral("/com/deepin/dde/desktop"),
+                QStringLiteral("com.deepin.dde.desktop"),
+                QStringLiteral("SetWallpaperTransient"));
+            transientMsg << pictureFilePath;
+            const QDBusMessage reply = bus.call(transientMsg, QDBus::BlockWithGui, 5000);
+            if (reply.type() == QDBusMessage::ReplyMessage) {
+                if (!reply.arguments().isEmpty() && reply.arguments().first().toBool()) {
+                    setGxdeLockWallpaperOverride(pictureFilePath);
+                    return true;
+                }
+                qWarning() << "SetWallpaperTransient via desktop panel rejected large wallpaper:"
+                           << pictureFilePath;
+                return false;
+            }
+            qWarning() << "SetWallpaperTransient via desktop panel failed for large wallpaper:"
+                       << reply.errorMessage() << "- falling back to direct GSettings update";
+        } else {
+            qWarning() << "desktop panel service is unavailable for large wallpaper,"
+                       << "falling back to direct GSettings update";
+        }
+
+        static const QByteArray appearanceSchema("com.deepin.dde.appearance");
+        if (!QGSettings::isSchemaInstalled(appearanceSchema)) {
+            qWarning() << "Cannot set large wallpaper: missing GSettings schema"
+                       << appearanceSchema;
+            return false;
+        }
+        QGSettings settings(appearanceSchema);
+        QStringList uris = settings.get("backgroundUris").toStringList();
+        const QString canonical = pictureInfo.canonicalFilePath().isEmpty()
+            ? pictureFilePath : pictureInfo.canonicalFilePath();
+        const QString wallpaperUri = QUrl::fromLocalFile(canonical).toString();
+        if (uris.isEmpty())
+            uris.append(wallpaperUri);
+        else
+            uris[0] = wallpaperUri;
+        if (!settings.trySet("backgroundUris", uris)) {
+            qWarning() << "Cannot set large wallpaper: failed to update GSettings background-uris";
+            return false;
+        }
+        setGxdeLockWallpaperOverride(pictureFilePath);
+        return true;
     }
 
     QDBusMessage msg = QDBusMessage::createMethodCall("com.deepin.daemon.Appearance", "/com/deepin/daemon/Appearance", "com.deepin.daemon.Appearance", "Set");
@@ -802,6 +866,9 @@ bool FileUtils::setDynamicWallpaper(const QString &videoFilePath)
     if (!WallpaperUtils::isVideoFile(canonicalPath))
         return false;
 
+    // 记录手动设置的原始视频路径标记（供轮播插件方案 A 使用）；在提交/兜底持久化前记录。
+    WallpaperUtils::recordManualWallpaperSource(canonicalPath, QStringLiteral("video"));
+
     // 首选桌面面板的DBus接口, 由面板完成拷贝入库、持久化与播放
     QDBusMessage msg = QDBusMessage::createMethodCall("com.deepin.dde.desktop",
         "/com/deepin/dde/desktop", "com.deepin.dde.desktop", "SetDynamicWallpaper");
@@ -829,6 +896,10 @@ bool FileUtils::setDynamicWallpaper(const QString &videoFilePath)
 
     configFile.write(persisted.toUtf8());
     configFile.close();
+    // 仅实际拷入壁纸库（<100 MiB）时按统一保留策略清理 custom-wallpapers；
+    // 大视频直接引用原路径，不拷贝也不触发清理
+    if (WallpaperUtils::isInWallpaperLibrary(persisted))
+        WallpaperUtils::pruneWallpaperLibrary(QStringList() << persisted);
     return true;
 }
 

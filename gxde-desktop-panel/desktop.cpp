@@ -321,6 +321,17 @@ bool Desktop::SetDynamicWallpaper(const QString &path)
     return d->background->setDynamicWallpaper(path);
 }
 
+bool Desktop::SetDynamicWallpaperTransient(const QString &path)
+{
+    if (!d || !d->background) {
+        return false;
+    }
+
+    // 非持久化接口：只引用原视频文件，不拷入 custom-wallpapers；
+    // 供轮播/临时切换使用，手动设置仍走 SetDynamicWallpaper。
+    return d->background->setDynamicWallpaperTransient(path);
+}
+
 QString Desktop::DynamicWallpaper() const
 {
     return (d && d->background) ? d->background->dynamicWallpaperPath() : QString();
@@ -357,9 +368,30 @@ bool Desktop::SetWallpaper(const QString &path)
         return false;
     }
 
+    // 记录手动设置的原始路径标记（供轮播插件方案 A 自动加入分类/文件夹/软链接）：
+    // 必须在 persist 前记录，避免变成 custom-wallpapers 库内路径；大文件分支同样记录。
+    WallpaperUtils::recordManualWallpaperSource(localPath, QStringLiteral("image"));
+
     // 与 gxde-wallpaper-chooser 的提交逻辑保持一致：
     // 拷入壁纸库(避免移动设备拔出后失效)，再同时写 Appearance 守护进程与 GSettings
     const QString persisted = WallpaperUtils::persistWallpaperToLibrary(localPath);
+
+    // >=100 MiB 的大文件不复制，也不走 deepin-daemon Appearance.Set
+    // （旧版 daemon 的 Prepare 仍会把它拷入 custom-wallpapers）：直接复用
+    // transient 的静态应用逻辑（停用动态壁纸、写 background-uris[0]、
+    // 尽力同步 WM 并立即刷新面板），语义等同 transient——只引用原文件，
+    // 不承诺源文件移动/删除后仍有效。小文件仍走下方持久化流程。
+    if (QFileInfo(persisted).size() >= WallpaperUtils::wallpaperLibraryCopyLimitBytes) {
+        if (!d || !d->background) {
+            qWarning() << "(Desktop Panel) SetWallpaper: background helper unavailable for large file:" << localPath;
+            return false;
+        }
+        const bool ok = d->background->setWallpaperTransient(persisted);
+        qInfo() << "(Desktop Panel) SetWallpaper large file (>=100 MiB) applied via transient path"
+                << "(no copy, no daemon Set):" << persisted << ok;
+        return ok;
+    }
+
     const QString uri = QUrl::fromLocalFile(persisted).toString();
 
     bool daemonOk = false;
@@ -396,5 +428,24 @@ bool Desktop::SetWallpaper(const QString &path)
     else
         qInfo() << "(Desktop Panel) SetWallpaper done, daemon:" << daemonOk << "gsettings:" << gsettingsOk;
 
+    if ((daemonOk || gsettingsOk) && WallpaperUtils::isInWallpaperLibrary(persisted)) {
+        // 持久化新静态壁纸后按统一保留策略清理 custom-wallpapers
+        // （保留当前引用与最近 10 个受管理媒体文件；失败只告警不阻断）；
+        // 大文件（>=100 MiB）或系统壁纸不拷入库，直接引用原文件，不触发清理
+        WallpaperUtils::pruneWallpaperLibrary(QStringList() << persisted);
+    }
+
     return daemonOk || gsettingsOk;
+}
+
+bool Desktop::SetWallpaperTransient(const QString &path)
+{
+    if (!d || !d->background) {
+        return false;
+    }
+
+    // 非持久化接口：只引用原图片文件，不拷入 custom-wallpapers，
+    // 不调用 deepin-daemon Appearance.Set；供轮播/临时切换使用，
+    // 手动设置仍走 SetWallpaper。
+    return d->background->setWallpaperTransient(path);
 }

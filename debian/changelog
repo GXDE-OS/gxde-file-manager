@@ -1,3 +1,35 @@
+gxde-file-manager (6.4.39) UNRELEASED; urgency=medium
+
+  * 桌面面板新增非持久化壁纸接口 SetWallpaperTransient /
+    SetDynamicWallpaperTransient：只引用原始图片/视频文件，不再拷入
+    custom-wallpapers 壁纸库，供轮播或临时切换使用，避免大量文件轮播时
+    持续占用磁盘；手动设置壁纸仍走原持久化接口
+  * 静态图 transient 写入 com.deepin.dde.appearance 的 background-uris[0]
+    并立即更新面板显示，X11 下尽力同步 com.deepin.wm；视频 transient 仍
+    记录当前视频配置以便面板重启恢复
+  * 新增 custom-wallpapers 保留策略（与 daemon/chooser 对齐）：顶层受管理的
+    图片/视频最多保留 10 个；background-uris、当前动态视频、categories.json
+    库内路径及本次 keep 路径固定保留，其余按 mtime 最旧优先清理；复用库内
+    文件刷新 mtime，删除失败只告警不阻断；transient 接口不触发清理
+  * 壁纸复制增加 100 MiB 阈值：>=100*1024*1024 字节的图片/视频不拷入
+    custom-wallpapers，直接引用原文件；面板 SetWallpaper 对 >=100 MiB 文件
+    跳过 deepin-daemon Appearance.Set，改用 transient 静态应用逻辑；
+    FileUtils 的 X11 分支优先走 SetWallpaperTransient，避免旧版 daemon
+    Prepare 复制大文件；手动设置小文件仍持久化并按保留策略清理
+  * 修复 SetWallpaperTransient 在 gsettings 写入失败时仍先停用动态壁纸并
+    同步 WM、留下部分状态的问题：现在先尝试写 background-uris[0]，成功后才
+    停动态壁纸、同步 WM 并刷新面板；失败不改任何状态。同步统一 README 与
+    DBus 文档中「库内文件优先刷新 mtime/retention、库外 >=100MiB 不复制
+    不清理」及 transient/跳过 daemon 的说明
+  * 新增手动壁纸原始路径标记 lastWallpaperSource.json：手动设置静态/动态壁纸
+    （SetWallpaper/SetDynamicWallpaper/FileUtils）在拷入库前记录原始 canonical
+    路径、kind（image/video）与毫秒时间戳，供轮播插件方案 A 自动加入分类/文件夹
+    并保留原始文件名；transient 接口、锁屏/屏保不写。标记位于
+    ~/.config/GXDE/dde-file-manager/lastWallpaperSource.json，原子写，不参与
+    custom-wallpapers 保留策略
+
+ -- shenmo <shenmo@spark-app.store>  Sat, 19 Dec 2026 19:20:00 +0800
+
 gxde-file-manager (6.4.38) UNRELEASED; urgency=medium
 
   * 修复选中缩略图时附加图标（只读锁、链接、分享等）消失的问题：选中后

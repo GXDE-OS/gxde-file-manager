@@ -69,8 +69,20 @@ public:
 
     // ==== 视频动态壁纸 ====
     // pathOrUrl 为空串时停用动态壁纸；文件不存在或不是视频时返回 false。
-    // 设置成功后会持久化，面板重启后自动恢复
+    // <100 MiB 设置成功后会拷贝到壁纸库并持久化；>=100 MiB 不复制、只引用原路径；
+    // 两种情况都会写 dynamicWallpaper 配置，面板重启后自动恢复
     bool setDynamicWallpaper(const QString &pathOrUrl);
+    // ==== 非持久化（轮播/临时）壁纸 ====
+    // 只引用原文件，不拷入 custom-wallpapers 壁纸库；供轮播/临时切换使用，
+    // 手动设置壁纸仍使用 setDynamicWallpaper / SetWallpaper（会持久化）。
+    // setWallpaperTransient: 接受本地路径或 file:// URL，校验为可读图片后
+    // 写 gsettings background-uris[0] 并更新面板显示（X11 下尽力同步 WM，
+    // 不调用 deepin-daemon Appearance.Set）；失败时返回 false 且不改变现状。
+    // 手动 SetWallpaper 遇到 >=100 MiB 大文件时也复用此路径。
+    bool setWallpaperTransient(const QString &pathOrUrl);
+    // setDynamicWallpaperTransient: 校验为可读视频后使用原文件路径播放，
+    // 但仍写 dynamicWallpaper 配置以便面板重启恢复当前视频；空路径停用。
+    bool setDynamicWallpaperTransient(const QString &pathOrUrl);
     // 预览模式专用(壁纸选择器)：播放视频但不持久化、不发变更信号，
     // 供选择器在其预览背景层上实时预览视频壁纸
     bool previewDynamicWallpaper(const QString &pathOrUrl);

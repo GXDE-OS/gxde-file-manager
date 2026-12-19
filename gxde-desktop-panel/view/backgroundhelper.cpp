@@ -34,6 +34,12 @@
 #include <QEvent>
 #include <QScreen>
 #include <QGuiApplication>
+#include <QDBusMessage>
+#include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QFileInfo>
+#include <QMimeDatabase>
+#include <QUrl>
 #include <QtMath>
 BackgroundHelper *BackgroundHelper::desktop_instance = nullptr;
 
@@ -49,6 +55,30 @@ QRect pixelRect(const QRect& logicalRect, const QPoint& logicalOrigin,
     return QRect(QPoint(qRound((logicalRect.x() - logicalOrigin.x()) * pixelRatio),
         qRound((logicalRect.y() - logicalOrigin.y()) * pixelRatio)),
             pixelSize(logicalRect.size(), pixelRatio));
+}
+
+// 尽力通知 com.deepin.wm 切换当前工作区背景，供 X11 等由 WM 绘制壁纸的会话使用。
+// 不依赖 wmInter 是否已创建（X11 下桌面面板背景可能未启用）；flakewm 等未实现
+// 该方法的 WM 会返回 UnknownMethod，按“尽力而为”忽略；使用带超时的同步调用，
+// 避免 WM 无响应时长时间阻塞面板。
+void syncWMCurrentWorkspaceBackground(const QString &uri)
+{
+    QDBusConnectionInterface *bus = QDBusConnection::sessionBus().interface();
+    if (!bus || !bus->isServiceRegistered(QStringLiteral("com.deepin.wm")))
+        return;
+
+    QDBusMessage message = QDBusMessage::createMethodCall(
+        QStringLiteral("com.deepin.wm"),
+        QStringLiteral("/com/deepin/wm"),
+        QStringLiteral("com.deepin.wm"),
+        QStringLiteral("SetCurrentWorkspaceBackground"));
+    message << uri;
+
+    const QDBusMessage reply = QDBusConnection::sessionBus().call(message, QDBus::Block, 500);
+    if (reply.type() != QDBusMessage::ReplyMessage) {
+        qDebug() << "(Desktop Panel) com.deepin.wm SetCurrentWorkspaceBackground failed (ignored):"
+                 << reply.errorMessage();
+    }
 }
 
 }
@@ -698,7 +728,13 @@ bool BackgroundHelper::setDynamicWallpaper(const QString &pathOrUrl)
         return false;
     }
 
-    // 拷贝到壁纸库，避免视频来自可移动设备、拔出后壁纸丢失
+    // 记录手动设置的原始视频路径标记（供轮播插件方案 A 使用）：在 persist 前记录，
+    // 避免变成 custom-wallpapers 库内路径；大文件/库内复用同样记录原始 canonical 路径。
+    WallpaperUtils::recordManualWallpaperSource(path, QStringLiteral("video"));
+
+    // <100 MiB 拷贝到壁纸库，避免视频来自可移动设备、拔出后壁纸丢失；
+    // >=100 MiB 不复制，persist 直接返回原路径，后续写原路径配置并直接播放原视频
+    //（不经过 deepin-daemon，旧 daemon 也不会被请求拷贝）
     const QString persisted = WallpaperUtils::persistWallpaperToLibrary(path);
     m_dynamicWallpaper = persisted;
     m_videoFailed = false;
@@ -716,10 +752,148 @@ bool BackgroundHelper::setDynamicWallpaper(const QString &pathOrUrl)
                    << dynamicWallpaperConfigPath() << file.errorString();
     }
 
+    // 只有实际拷入壁纸库（<100 MiB）时才按统一保留策略清理 custom-wallpapers
+    // （保留当前视频与最近 10 个受管理媒体文件；失败只告警不阻断）；
+    // >=100 MiB 的大视频直接引用原文件，不拷贝也不触发清理
+    if (WallpaperUtils::isInWallpaperLibrary(persisted))
+        WallpaperUtils::pruneWallpaperLibrary(QStringList() << persisted);
+
     if (!m_previuew && isEnabled())
         startVideoPlayback();
 
     Q_EMIT dynamicWallpaperChanged(persisted);
+    return true;
+}
+
+bool BackgroundHelper::setWallpaperTransient(const QString &pathOrUrl)
+{
+    // 非持久化静态壁纸：只引用原文件，绝不调用 persistWallpaperToLibrary，
+    // 不向 custom-wallpapers 写入任何文件。
+    const QString localPath = WallpaperUtils::localPathOf(pathOrUrl.trimmed());
+    const QFileInfo info(localPath);
+    if (localPath.isEmpty() || !info.exists() || !info.isFile() || !info.isReadable()) {
+        qWarning() << "(Desktop Panel) SetWallpaperTransient: not a readable file:" << pathOrUrl;
+        return false;
+    }
+
+    const QString canonicalPath = info.canonicalFilePath();
+    if (canonicalPath.isEmpty()) {
+        qWarning() << "(Desktop Panel) SetWallpaperTransient: cannot resolve canonical path:" << pathOrUrl;
+        return false;
+    }
+
+    // 按文件内容校验 MIME，拒绝视频/非图片以及伪装扩展名的文件
+    const QMimeType mime = QMimeDatabase().mimeTypeForFile(
+        canonicalPath, QMimeDatabase::MatchContent);
+    if (!mime.name().startsWith(QLatin1String("image/"))) {
+        qWarning() << "(Desktop Panel) SetWallpaperTransient: not an image file:"
+                   << pathOrUrl << "mime:" << mime.name();
+        return false;
+    }
+
+    // gsettings 是面板刷新与持久化的主路径；schema 缺失时按失败处理，
+    // 不修改当前壁纸/显示状态
+    if (!QGSettings::isSchemaInstalled("com.deepin.dde.appearance")) {
+        qWarning() << "(Desktop Panel) SetWallpaperTransient: schema com.deepin.dde.appearance not installed";
+        return false;
+    }
+
+    const QString uri = QUrl::fromLocalFile(canonicalPath).toString();
+
+    // 先尝试写 gsettings（schema 缺失已在前面返回），保留其它工作区项。
+    // 只有写入成功后才停用动态壁纸/同步 WM/更新显示，确保 trySet 失败时
+    // 不改动任何现有状态（视频继续播放、WM 与面板显示保持原状）。
+    QGSettings settings("com.deepin.dde.appearance", "");
+    QStringList uris = settings.get("background-uris").toStringList();
+    if (uris.isEmpty())
+        uris << uri;
+    else
+        uris[0] = uri;
+    if (!settings.trySet("backgroundUris", uris)) {
+        qWarning() << "(Desktop Panel) SetWallpaperTransient: failed to write gsettings background-uris:" << uri;
+        return false;
+    }
+
+    // gsettings 写入成功后再停用当前动态壁纸：即使当前静态图与新图相同，
+    // 只要视频仍在播放或还有动态壁纸配置，也要停止播放并清除配置，
+    // 避免视频盖住新设置的静态图
+    if (!m_dynamicWallpaper.isEmpty() || isDynamicWallpaperActive() || m_dynamicPaused
+            || QFile::exists(dynamicWallpaperConfigPath())) {
+        stopDynamicWallpaper();
+    }
+    // stopDynamicWallpaper 在 m_dynamicWallpaper 为空时会提前返回，这里兜底清除
+    // 残留配置，确保面板重启后不会恢复旧的动态壁纸
+    if (QFile::exists(dynamicWallpaperConfigPath()))
+        QFile::remove(dynamicWallpaperConfigPath());
+    m_videoFailed = false;
+
+    // X11 兼容：尽力同步给 WM（flakewm 等不支持时忽略）。gsettings changed
+    // 触发的 updateBackground() 可能在 WM 同步前读到旧值，但下方会立即用
+    // 新图覆盖内部状态并刷新；不调用 deepin-daemon Appearance.Set，避免
+    // Prepare 复制壁纸。
+    syncWMCurrentWorkspaceBackground(uri);
+
+    // 立即更新内部状态并刷新：background-uris 值未变化（例如视频刚停在同图）
+    // 时 QGSettings 不一定会发出 changed，必须主动更新一次
+    currentWallpaper = canonicalPath;
+    backgroundPixmap = QPixmap(canonicalPath);
+    refreshBackground();
+
+    qInfo() << "(Desktop Panel) SetWallpaperTransient done (no library copy):" << canonicalPath;
+    return true;
+}
+
+bool BackgroundHelper::setDynamicWallpaperTransient(const QString &pathOrUrl)
+{
+    const QString localPath = WallpaperUtils::localPathOf(pathOrUrl.trimmed());
+
+    // 空路径 = 停用动态壁纸，与持久化版本语义保持一致（不会拷贝文件）
+    if (localPath.isEmpty()) {
+        stopDynamicWallpaper();
+        return true;
+    }
+
+    const QFileInfo info(localPath);
+    if (!info.exists() || !info.isFile() || !info.isReadable()) {
+        qWarning() << "(Desktop Panel) SetDynamicWallpaperTransient: not a readable file:" << pathOrUrl;
+        return false;
+    }
+
+    const QString canonicalPath = info.canonicalFilePath();
+    if (canonicalPath.isEmpty()) {
+        qWarning() << "(Desktop Panel) SetDynamicWallpaperTransient: cannot resolve canonical path:" << pathOrUrl;
+        return false;
+    }
+
+    // 复用按内容 MIME 校验，拒绝非视频/伪装扩展名
+    if (!WallpaperUtils::isVideoFile(canonicalPath)) {
+        qWarning() << "(Desktop Panel) SetDynamicWallpaperTransient: not a video file:" << pathOrUrl;
+        return false;
+    }
+
+    // 与持久化版本不同：这里不调用 persistWallpaperToLibrary，
+    // m_dynamicWallpaper 直接使用原文件 canonical 路径
+    m_dynamicWallpaper = canonicalPath;
+    m_videoFailed = false;
+
+    // 仍记录当前视频配置（原路径），面板重启后自动恢复
+    QDir configDir = QDir(QDir::homePath() + "/.config/GXDE/dde-file-manager");
+    if (!configDir.exists())
+        configDir.mkpath(".");
+    QFile file(dynamicWallpaperConfigPath());
+    if (file.open(QFile::WriteOnly | QFile::Truncate)) {
+        file.write(canonicalPath.toUtf8());
+        file.close();
+    } else {
+        qWarning() << "(Desktop Panel) failed to save dynamic wallpaper config:"
+                   << dynamicWallpaperConfigPath() << file.errorString();
+    }
+
+    if (!m_previuew && isEnabled())
+        startVideoPlayback();
+
+    Q_EMIT dynamicWallpaperChanged(canonicalPath);
+    qInfo() << "(Desktop Panel) SetDynamicWallpaperTransient done (no library copy):" << canonicalPath;
     return true;
 }
 
