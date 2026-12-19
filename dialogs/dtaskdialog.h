@@ -214,6 +214,7 @@ protected:
 
 
 private:
+    void bindOwnerWindow();
     void centerOnOwner();
 
     int m_defaultWidth = 525;

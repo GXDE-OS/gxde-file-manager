@@ -48,6 +48,7 @@
 #include "dialogs/dialogmanager.h"
 #include "singleton.h"
 #include "views/windowmanager.h"
+#include "waylandutils.h"
 
 class ErrorHandle : public DFileCopyMoveJob::Handle
 {
@@ -953,6 +954,7 @@ void DTaskDialog::addTask(const QMap<QString, QString> &jobDetail)
         m_jobIdItems.insert(jobDetail.value("jobId"), item);
         setTitle(m_taskListWidget->count());
         adjustSize();
+        bindOwnerWindow();
         show();
         QTimer::singleShot(0, this, &DTaskDialog::centerOnOwner);
         QTimer::singleShot(100, this, &DTaskDialog::raise);
@@ -981,6 +983,7 @@ MoveCopyTaskWidget *DTaskDialog::addTaskJob(DFileCopyMoveJob *job)
     m_jobIdItems.insert(QString::number(quintptr(job), 16), item);
     setTitle(m_taskListWidget->count());
     adjustSize();
+    bindOwnerWindow();
     show();
     QTimer::singleShot(0, this, &DTaskDialog::centerOnOwner);
     QTimer::singleShot(100, this, &DTaskDialog::raise);
@@ -1013,6 +1016,7 @@ void DTaskDialog::addConflictTask(const QMap<QString, QString> &jobDetail)
         m_jobIdItems.insert(jobDetail.value("jobId"), item);
         setTitle(m_taskListWidget->count());
         adjustSize();
+        bindOwnerWindow();
         show();
         QTimer::singleShot(0, this, &DTaskDialog::centerOnOwner);
         QTimer::singleShot(100, this, &DTaskDialog::raise);
@@ -1057,12 +1061,45 @@ void DTaskDialog::moveYCenter()
     move(x(), qr.y());
 }
 
+void DTaskDialog::bindOwnerWindow()
+{
+    if (!WaylandUtils::isWaylandPlatform()) {
+        return;
+    }
+
+    if (!windowHandle()) {
+        winId();
+    }
+    QWindow *window = windowHandle();
+    if (!window) {
+        return;
+    }
+
+    // The task window outlives individual file manager windows, so it only
+    // borrows the active window as its transient parent instead of becoming a
+    // QWidget child. On Wayland that is what makes the compositor center the
+    // task window on the window the file operation came from.
+    QWidget *anchor = WindowManager::getActiveWindow();
+    window->setTransientParent(anchor ? anchor->windowHandle() : nullptr);
+}
+
 void DTaskDialog::centerOnOwner()
 {
-    if (QWidget *anchor = WindowManager::getActiveWindow())
-        centerWindowOnWidget(this, anchor);
-    else
+    if (!WaylandUtils::isWaylandPlatform()) {
+        if (QWidget *anchor = WindowManager::getActiveWindow())
+            centerWindowOnWidget(this, anchor);
+        else
+            centerWindowOnScreen(this);
+        return;
+    }
+
+    // The compositor already centered a mapped transient on its parent; a
+    // Wayland client cannot move its toplevel afterwards. Only the no-owner
+    // case (~desktop panel) still needs an explicit work-area position.
+    QWindow *window = windowHandle();
+    if (!window || !window->transientParent()) {
         centerWindowOnScreen(this);
+    }
 }
 
 void DTaskDialog::removeTaskByPath(QString jobId)

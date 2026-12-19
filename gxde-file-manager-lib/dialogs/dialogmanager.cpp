@@ -707,10 +707,11 @@ void DialogManager::showOpenWithDialog(const DFMEvent &event)
 {
     DFileManagerWindow *parentWindow = fileManagerWindowFor(event);
     OpenWithDialog *d = new OpenWithDialog(event.fileUrl(), parentWindow);
-    QTimer::singleShot(0, d, [d] {
-        if (QWidget *anchor = d->parentWidget())
-            centerWindowOnWidget(d, anchor);
-        else
+    // A parented dialog is centered on that parent by the Wayland compositor
+    // (the About dialog works the same way); only the desktop-panel fallback
+    // without a file manager window needs an explicit work-area position.
+    QTimer::singleShot(0, d, [d, parentWindow] {
+        if (!centerDialogOnFileManagerWindow(d, parentWindow))
             centerWindowOnScreen(d);
     });
     d->exec();
