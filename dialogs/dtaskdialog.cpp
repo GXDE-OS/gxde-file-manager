@@ -954,6 +954,7 @@ void DTaskDialog::addTask(const QMap<QString, QString> &jobDetail)
         setTitle(m_taskListWidget->count());
         adjustSize();
         show();
+        QTimer::singleShot(0, this, &DTaskDialog::centerOnOwner);
         QTimer::singleShot(100, this, &DTaskDialog::raise);
 
         moveWidget->setProperty("row", m_taskListWidget->count() - 1);
@@ -981,6 +982,7 @@ MoveCopyTaskWidget *DTaskDialog::addTaskJob(DFileCopyMoveJob *job)
     setTitle(m_taskListWidget->count());
     adjustSize();
     show();
+    QTimer::singleShot(0, this, &DTaskDialog::centerOnOwner);
     QTimer::singleShot(100, this, &DTaskDialog::raise);
 
     moveWidget->setProperty("row", m_taskListWidget->count() - 1);
@@ -1012,6 +1014,7 @@ void DTaskDialog::addConflictTask(const QMap<QString, QString> &jobDetail)
         setTitle(m_taskListWidget->count());
         adjustSize();
         show();
+        QTimer::singleShot(0, this, &DTaskDialog::centerOnOwner);
         QTimer::singleShot(100, this, &DTaskDialog::raise);
     }
 }
@@ -1035,7 +1038,10 @@ void DTaskDialog::adjustSize()
     }
 
     layout()->setSizeConstraint(QLayout::SetNoConstraint);
-    moveYCenter();
+    if (isVisible())
+        QTimer::singleShot(0, this, &DTaskDialog::centerOnOwner);
+    else
+        moveYCenter();
 }
 
 void DTaskDialog::moveYCenter()
@@ -1049,6 +1055,14 @@ void DTaskDialog::moveYCenter()
     }
     qr.moveCenter(cp);
     move(x(), qr.y());
+}
+
+void DTaskDialog::centerOnOwner()
+{
+    if (QWidget *anchor = WindowManager::getActiveWindow())
+        centerWindowOnWidget(this, anchor);
+    else
+        centerWindowOnScreen(this);
 }
 
 void DTaskDialog::removeTaskByPath(QString jobId)

@@ -705,17 +705,15 @@ int DialogManager::showRemoveBookMarkDialog(const DFMEvent &event)
 
 void DialogManager::showOpenWithDialog(const DFMEvent &event)
 {
-    QWidget *w = WindowManager::getWindowById(event.windowId());
-    if (w) {
-        DFileManagerWindow *parentWindow = qobject_cast<DFileManagerWindow *>(w);
-        OpenWithDialog *d = new OpenWithDialog(event.fileUrl(), parentWindow);
-        // 有归属窗口时交给合成器按父窗口居中（X11 由 helper 自己移），
-        // 桌面面板没有可依附的窗口，仍然居中到屏幕。
-        if (!centerDialogOnFileManagerWindow(d, parentWindow)) {
-            d->setDisplayPosition(OpenWithDialog::Center);
-        }
-        d->exec();
-    }
+    DFileManagerWindow *parentWindow = fileManagerWindowFor(event);
+    OpenWithDialog *d = new OpenWithDialog(event.fileUrl(), parentWindow);
+    QTimer::singleShot(0, d, [d] {
+        if (QWidget *anchor = d->parentWidget())
+            centerWindowOnWidget(d, anchor);
+        else
+            centerWindowOnScreen(d);
+    });
+    d->exec();
 }
 
 void DialogManager::showPropertyDialog(const DFMUrlListBaseEvent &event)

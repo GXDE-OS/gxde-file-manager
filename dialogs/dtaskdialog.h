@@ -214,6 +214,8 @@ protected:
 
 
 private:
+    void centerOnOwner();
+
     int m_defaultWidth = 525;
     int m_defaultHeight = 120;
     QLabel* m_titleLabel=NULL;

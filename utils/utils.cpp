@@ -281,19 +281,9 @@ QScreen *screenAtCursor()
     return QApplication::primaryScreen();
 }
 
-void centerWindowOnScreen(QWidget *window)
+static void moveWindowToCenter(QWidget *window, const QRect &area)
 {
-    if (!window) {
-        return;
-    }
-
-    QScreen *screen = screenAtCursor();
-    if (!screen) {
-        return;
-    }
-
-    const QRect area = screen->availableGeometry();
-    if (area.isEmpty()) {
+    if (!window || area.isEmpty()) {
         return;
     }
 
@@ -313,4 +303,27 @@ void centerWindowOnScreen(QWidget *window)
     if (QWindow *handle = window->windowHandle()) {
         bernese::window_effects::SetWindowPosition(handle, position);
     }
+}
+
+void centerWindowOnScreen(QWidget *window)
+{
+    if (!window) {
+        return;
+    }
+
+    QScreen *screen = screenAtCursor();
+    if (!screen) {
+        return;
+    }
+
+    moveWindowToCenter(window, screen->availableGeometry());
+}
+
+void centerWindowOnWidget(QWidget *window, QWidget *anchor)
+{
+    if (!window || !anchor) {
+        return;
+    }
+
+    moveWindowToCenter(window, anchor->window()->frameGeometry());
 }

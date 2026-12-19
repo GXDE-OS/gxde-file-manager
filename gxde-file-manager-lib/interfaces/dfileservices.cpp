@@ -541,6 +541,27 @@ bool DFileService::openFileByApp(const QObject *sender, const QString &appName, 
     return DFMEventDispatcher::instance()->processEvent(dMakeEventPointer<DFMOpenFileByAppEvent>(sender, appName, url)).toBool();
 }
 
+bool DFileService::openWithDialog(const QObject *sender, const DUrl &url) const
+{
+    if (isDesktopPanelOnWayland()) {
+        DUrlList urls;
+        urls << url;
+
+        QJsonObject event;
+        event.insert(QStringLiteral("eventType"), QStringLiteral("MenuAction"));
+        event.insert(QStringLiteral("action"), QStringLiteral("OpenWithCustom"));
+        event.insert(QStringLiteral("currentUrl"), url.toString());
+        event.insert(QStringLiteral("urlList"), urlsToJsonArray(urls));
+
+        if (dispatchFileManagerEvent(event)) {
+            return true;
+        }
+    }
+
+    emit fileSignalManager->requestShowOpenWithDialog(DFMUrlBaseEvent(sender, url));
+    return true;
+}
+
 bool DFileService::compressFiles(const QObject *sender, const DUrlList &list) const
 {
     return DFMEventDispatcher::instance()->processEvent(dMakeEventPointer<DFMCompressEvent>(sender, list)).toBool();
@@ -1015,4 +1036,3 @@ bool DFileService::checkMultiSelectionFilesCache()
 
     return true;
 }
-

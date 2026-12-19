@@ -273,7 +273,7 @@ void AppController::actionOpenAsAdmin(const QSharedPointer<DFMUrlBaseEvent> &eve
 
 void AppController::actionOpenWithCustom(const QSharedPointer<DFMUrlBaseEvent> &event)
 {
-    emit fileSignalManager->requestShowOpenWithDialog(DFMUrlBaseEvent(event->sender(), event->url()));
+    fileService->openWithDialog(event->sender(), event->url());
 }
 
 void AppController::actionOpenFileLocation(const QSharedPointer<DFMUrlListBaseEvent> &event)

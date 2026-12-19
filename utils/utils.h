@@ -79,5 +79,8 @@ QScreen *screenAtCursor();
 // Wayland 不允许客户端摆放自己的顶层窗口，改用 gxde-bernese 封装的
 // org_kde_plasma_shell set_position；协议不存在时保持合成器的放置。
 void centerWindowOnScreen(QWidget *window);
-#endif // UTILS_H
 
+// 把窗口居中到另一个窗口的 frameGeometry 中心，用于把任务窗口等
+// 独立顶层窗口贴近它所属的文件管理器窗口。
+void centerWindowOnWidget(QWidget *window, QWidget *anchor);
+#endif // UTILS_H
