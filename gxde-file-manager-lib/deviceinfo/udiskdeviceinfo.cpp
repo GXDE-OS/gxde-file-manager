@@ -495,12 +495,9 @@ DUrl UDiskDeviceInfo::redirectedFileUrl() const
 {
     DUrl ret = getMountPointUrl();
 
-    // Audio CDs are represented by GVfs as cdda:// URLs.  Keep that virtual
-    // filesystem as the open target instead of redirecting every optical
-    // device to the burn controller's disc_files path.
-    if (m_diskInfo.mounted_root_uri().startsWith(QStringLiteral("cdda://"))) {
-        return DUrl(m_diskInfo.mounted_root_uri());
-    }
+    // Audio tracks live on GVfs, not in the data-disc burn controller.
+    if (m_diskInfo.isAudioCd())
+        return ret;
 
     // Synthetic devices such as the /home mount point have no backing /dev
     // node, so skip the udisks2 optical detection that would otherwise try

@@ -262,6 +262,7 @@ QVolume GvfsMountManager::gVolumeToqVolume(GVolume *volume)
         qVolume.setMounted_root_uri(QString(uri));
 
         g_object_unref (root);
+        g_object_unref (mount);
         g_free(uri);
     }
 
@@ -276,8 +277,9 @@ QVolume GvfsMountManager::gVolumeToqVolume(GVolume *volume)
     GDrive *gDrive = g_volume_get_drive(volume);
     if (gDrive){
         QDrive qDrive = gDriveToqDrive(gDrive);
-        qVolume.setDrive_unix_device(QString(g_drive_get_identifier(gDrive, "unix-device")));
+        qVolume.setDrive_unix_device(qDrive.unix_device());
         qVolume.setDrive(qDrive);
+        g_object_unref(gDrive);
     }
 
     return qVolume;
@@ -354,7 +356,8 @@ QDiskInfo GvfsMountManager::qVolumeToqDiskInfo(const QVolume &volume)
         diskInfo.setIconName(volume.icons().at(0));
     }
 
-    diskInfo.setCan_mount(volume.can_mount());
+    // CDDA volumes can report can_mount even with an active shadow mount.
+    diskInfo.setCan_mount(volume.can_mount() && !volume.isMounted());
     diskInfo.setCan_eject(volume.can_eject());
 
     if (!volume.mounted_root_uri().isEmpty()){
@@ -505,6 +508,7 @@ void GvfsMountManager::monitor_mount_added(GVolumeMonitor *volume_monitor, GMoun
     qCDebug(mountManager()) << "===================" << qMount << "=======================";
     if (volume != nullptr){
         QVolume qVolume = gVolumeToqVolume(volume);
+        g_object_unref(volume);
         Volumes.insert(qVolume.unix_device(), qVolume);
 
         QDiskInfo diskInfo = qVolumeToqDiskInfo(qVolume);
@@ -519,7 +523,7 @@ void GvfsMountManager::monitor_mount_added(GVolumeMonitor *volume_monitor, GMoun
         emit gvfsMountManager->mount_added(diskInfo);
         qCDebug(mountManager()) << "========mount_added===========" << diskInfo;
     }else{
-        // ignore afc first mounted event
+        // A backend mount without a GVolume must not duplicate its proxy.
         if (isIgnoreUnusedMounts(qMount)){
             return;
         }
@@ -546,6 +550,12 @@ void GvfsMountManager::monitor_mount_removed(GVolumeMonitor *volume_monitor, GMo
 
     QVolume volume = getVolumeByMountedRootUri(qMount.mounted_root_uri());
     qCDebug(mountManager()) << volume.isValid() << volume;
+    // Both CDDA mounts have the same URI. Do not query the departed backend
+    // or create a synthetic device on the second (or late) removal event.
+    if (qMount.mounted_root_uri().startsWith(QStringLiteral("cdda://")) && !volume.isValid()) {
+        Mounts.remove(qMount.mounted_root_uri());
+        return;
+    }
     if (volume.isValid()){
         volume.setIsMounted(false);
         volume.setMounted_root_uri("");
@@ -657,6 +667,18 @@ void GvfsMountManager::monitor_volume_removed(GVolumeMonitor *volume_monitor, GV
         }
     }
 
+    const QString id = qVolume.unix_device();
+    if (DiskInfos.value(id).isAudioCd()) {
+        // volume-removed can precede both mount-removed notifications.
+        const QDiskInfo info = DiskInfos.take(id);
+        Volumes.remove(id);
+        Mounts.remove(info.activation_root_uri());
+        Mounts.remove(info.mounted_root_uri());
+        Volumes_Drive_Keys.removeAll(id);
+        Volumes_No_Drive_Keys.removeAll(id);
+        emit gvfsMountManager->volume_removed(info);
+        return;
+    }
     bool removed = Volumes.remove(qVolume.unix_device());
 
     qCDebug(mountManager()) << removed << qVolume << qVolumeToqDiskInfo(qVolume);
@@ -800,6 +822,9 @@ QDiskInfo GvfsMountManager::getDiskInfo(const QString &path)
 
 bool GvfsMountManager::isDVD(const QVolume &volume)
 {
+    if (volume.activation_root_uri().startsWith(QStringLiteral("cdda://")))
+        return true;
+
     if (!volume.drive().isValid())
         return false;
 
@@ -815,8 +840,10 @@ bool GvfsMountManager::isDVD(const QVolume &volume)
 
 bool GvfsMountManager::isIgnoreUnusedMounts(const QMount &mount)
 {
-    /*the following protocol has two mounts event, ignore unused one*/
-    if (mount.mounted_root_uri().startsWith("afc://") ||
+    // Only called for mounts without a volume. The CDDA daemon mount can
+    // arrive before it is shadowed, so is_shadowed() alone isn't sufficient.
+    if (mount.mounted_root_uri().startsWith("cdda://") ||
+        mount.mounted_root_uri().startsWith("afc://") ||
         mount.mounted_root_uri().startsWith("mtp://") ||
         mount.mounted_root_uri().startsWith("gphoto2://")){
         return true;
@@ -993,16 +1020,12 @@ void GvfsMountManager::getMounts(GList *mounts)
     for (int c = 0; m != nullptr; m = m->next, c++){
         mount = (GMount *) m->data;
         QMount qMount = gMountToqMount(mount);
-        Mounts.insert(qMount.mounted_root_uri(), qMount);
-        GVolume* volume = g_mount_get_volume(mount);
-        if (volume != nullptr){
+        g_autoptr(GVolume) volume = g_mount_get_volume(mount);
+        if (!volume && isIgnoreUnusedMounts(qMount))
             continue;
-        }else{
-            if (isIgnoreUnusedMounts(qMount)){
-                continue;
-            }
-        }
-        NoVolumes_Mounts_Keys.append(qMount.mounted_root_uri());
+        Mounts.insert(qMount.mounted_root_uri(), qMount);
+        if (!volume)
+            NoVolumes_Mounts_Keys.append(qMount.mounted_root_uri());
     }
 }
 
@@ -1119,6 +1142,15 @@ DUrl GvfsMountManager::getRealMountUrl(const QDiskInfo &info)
     QString path = QString("/run/user/%1/gvfs").arg(getuid());
 
     QString mounted_root_uri = info.mounted_root_uri();
+    if (info.isAudioCd()) {
+        if (mounted_root_uri.isEmpty())
+            return {};
+        // The file view understands local files, not cdda://. Let GIO resolve
+        // the actual FUSE path rather than guessing a uid or a drive name.
+        g_autoptr(GFile) root = g_file_new_for_uri(mounted_root_uri.toUtf8().constData());
+        g_autofree char *localPath = g_file_get_path(root);
+        return localPath ? DUrl::fromLocalFile(QFile::decodeName(localPath)) : DUrl();
+    }
     DUrl MountPointUrl = DUrl(mounted_root_uri);
 
     // blumia: It's possible that the device is not managed by gvfs so the real mount url won't be under

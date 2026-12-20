@@ -561,23 +561,6 @@ void UDiskListener::addVolumeDiskInfo(const QDiskInfo &diskInfo)
         return;
     }
 
-    const bool isAudioCd = diskInfo.activation_root_uri().startsWith(QStringLiteral("cdda://"));
-    if (isAudioCd && m_map.contains(diskInfo.id())) {
-        // GVfs and UDisks use the same /dev/srN identifier.  Merge only the
-        // cdda mount state into the physical optical device instead of
-        // replacing its optical metadata and sidebar identity.
-        UDiskDeviceInfoPointer device = m_map.value(diskInfo.id());
-        QDiskInfo merged = device->getDiskInfo();
-        merged.setName(diskInfo.name());
-        merged.setMounted_root_uri(diskInfo.mounted_root_uri());
-        merged.setActivation_root_uri(diskInfo.activation_root_uri());
-        merged.setCan_unmount(!diskInfo.mounted_root_uri().isEmpty());
-        merged.setHas_volume(true);
-        device->setDiskInfo(merged);
-        emit volumeChanged(device);
-        return;
-    }
-
     UDiskDeviceInfoPointer device;
 
     if (m_map.contains(diskInfo.id())) {
@@ -594,34 +577,15 @@ void UDiskListener::addVolumeDiskInfo(const QDiskInfo &diskInfo)
 
 void UDiskListener::removeVolumeDiskInfo(const QDiskInfo &diskInfo)
 {
-    // The cdda volume shares /dev/srN with the physical optical device.  Its
-    // removal is only the virtual audio-track view going away; keep the
-    // physical CD-ROM entry so the sidebar can immediately reflect the drive.
-    if (diskInfo.activation_root_uri().startsWith(QStringLiteral("cdda://"))) {
-        if (m_map.contains(diskInfo.id())) {
-            UDiskDeviceInfoPointer device = m_map.value(diskInfo.id());
-            QDiskInfo restored = device->getDiskInfo();
-            restored.setMounted_root_uri(QString());
-            restored.setActivation_root_uri(QString());
-            restored.setCan_unmount(false);
-            device->setDiskInfo(restored);
-            emit volumeChanged(device);
-        }
-        return;
-    }
-
+    // This list represents media. The persistent drive item belongs to the
+    // sidebar's DDiskManager and survives a volume removal independently.
     UDiskDeviceInfoPointer device;
     qDebug() << diskInfo << m_list;
     if (m_map.contains(diskInfo.id())) {
         device = m_map.value(diskInfo.id());
-//        removeDevice(device);
-//        emit volumeRemoved(device);
-    } else {
+    } else if (!diskInfo.uuid().isEmpty()) {
         foreach (UDiskDeviceInfoPointer d, getDeviceList()) {
-            qDebug() << d->getDiskInfo();
-
-            if ((!diskInfo.uuid().isEmpty() && d->getDiskInfo().uuid() == diskInfo.uuid())
-                    || d->getDiskInfo().id() == diskInfo.id()) {
+            if (d->getDiskInfo().uuid() == diskInfo.uuid()) {
                 device = d;
                 break;
             }
@@ -647,7 +611,7 @@ void UDiskListener::changeVolumeDiskInfo(const QDiskInfo &diskInfo)
 
     if (m_map.value(diskInfo.id())) {
         device = m_map.value(diskInfo.id());
-    } else {
+    } else if (!diskInfo.uuid().isEmpty()) {
         foreach (UDiskDeviceInfoPointer d, getDeviceList()) {
             qDebug() << d->getDiskInfo().uuid() << diskInfo.uuid();
             if (d->getDiskInfo().uuid() == diskInfo.uuid()) {

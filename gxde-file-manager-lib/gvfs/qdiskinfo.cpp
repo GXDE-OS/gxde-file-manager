@@ -252,6 +252,12 @@ void QDiskInfo::setActivation_root_uri(const QString &activation_root_uri)
     m_activation_root_uri = activation_root_uri;
 }
 
+bool QDiskInfo::isAudioCd() const
+{
+    return m_activation_root_uri.startsWith(QStringLiteral("cdda://"))
+            || m_mounted_root_uri.startsWith(QStringLiteral("cdda://"));
+}
+
 bool QDiskInfo::isValid()
 {
     if (id().isEmpty()) {

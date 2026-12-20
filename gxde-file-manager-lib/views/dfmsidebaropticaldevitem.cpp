@@ -28,6 +28,7 @@
 #include "views/windowmanager.h"
 #include "ddiskmanager.h"
 #include "gvfs/gvfsmountmanager.h"
+#include "gvfs/qdiskinfo.h"
 #include "gvfs/qvolume.h"
 #include "disomaster.h"
 
@@ -41,6 +42,17 @@ DFM_BEGIN_NAMESPACE
 // Manually sanitizing for Qt6...
 static inline QString sanitizeUDiskString(const QByteArray &value) {
     return QString::fromUtf8(value).remove(QChar(u'\0'));
+}
+
+static DUrl audioCdMountUrl(const QString &device)
+{
+    const QVolume volume = GvfsMountManager::getVolumeByUnixDevice(device);
+    if (!volume.isMounted()
+            || !volume.mounted_root_uri().startsWith(QStringLiteral("cdda://")))
+        return DUrl();
+    QDiskInfo info;
+    info.setMounted_root_uri(volume.mounted_root_uri());
+    return GvfsMountManager::getRealMountUrl(info);
 }
 
 DFMSideBarOpticalDevItem::DFMSideBarOpticalDevItem(DUrl url, QWidget *parent)
@@ -100,7 +112,11 @@ QMenu *DFMSideBarOpticalDevItem::createStandardContextMenu() const
 
     menu->addSeparator();
 
-    if (drv->mediaAvailable() && !drv->opticalBlank() && blk->mountPoints().empty()) {
+    const QVolume audioVolume = GvfsMountManager::getVolumeByUnixDevice(
+                sanitizeUDiskString(blk->device()));
+    const bool isAudioCd = audioVolume.activation_root_uri().startsWith(QStringLiteral("cdda://"));
+
+    if (drv->mediaAvailable() && !drv->opticalBlank() && blk->mountPoints().empty() && !isAudioCd) {
         menu->addAction(QObject::tr("Mount"), [this]() {
             blk->mount({});
         });
@@ -139,22 +155,14 @@ void DFMSideBarOpticalDevItem::itemOnClick()
         return;
     }
     if (drv->mediaAvailable()) {
-        // Audio CDs are exposed by GVfs as a cdda:// shadow mount.  Open that
-        // view directly instead of sending the physical /dev/srN through the
-        // data-disc mounting path.
-        const QVolume audioVolume = GvfsMountManager::getVolumeByUnixDevice(
-                    sanitizeUDiskString(blk->device()));
-        if (audioVolume.isMounted()
-                && audioVolume.mounted_root_uri().startsWith(QStringLiteral("cdda://"))) {
-            DFileManagerWindow *wnd = qobject_cast<DFileManagerWindow *>(topLevelWidget());
-            wnd->cd(DUrl(audioVolume.mounted_root_uri()));
-            return;
-        }
-
         DUrl newUrl;
-        newUrl.setQuery(sanitizeUDiskString(blk->device()));
+        const QString device = sanitizeUDiskString(blk->device());
+        newUrl.setQuery(device);
         DFileManagerWindow *wnd = qobject_cast<DFileManagerWindow *>(topLevelWidget());
-        if (blk->mountPoints().size() || drv->opticalBlank()) {
+        const DUrl audioUrl = audioCdMountUrl(device);
+        if (!audioUrl.isEmpty()) {
+            wnd->cd(audioUrl);
+        } else if (blk->mountPoints().size() || drv->opticalBlank()) {
             wnd->cd(DUrl::fromBurnFile(sanitizeUDiskString(
                 blk->device()) + "/" BURN_SEG_ONDISC));
         } else {
@@ -166,11 +174,13 @@ void DFMSideBarOpticalDevItem::itemOnClick()
 void DFMSideBarOpticalDevItem::eject()
 {
     if (drv->ejectable()) {
+        const QString device = sanitizeUDiskString(blk->device());
         const QVolume audioVolume = GvfsMountManager::getVolumeByUnixDevice(
-                    sanitizeUDiskString(blk->device()));
-        if (audioVolume.isMounted()
-                && audioVolume.mounted_root_uri().startsWith(QStringLiteral("cdda://"))) {
-            GvfsMountManager::eject_mounted(audioVolume.mounted_root_uri());
+                    device);
+        if (audioVolume.activation_root_uri().startsWith(QStringLiteral("cdda://"))) {
+            // Eject the GVolume so GVfs unmounts cdda:// first and UDisks then
+            // opens the tray; the device state follows volume-removed events.
+            GvfsMountManager::eject(device);
             return;
         }
 

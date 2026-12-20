@@ -88,6 +88,7 @@ public:
 
     QString activation_root_uri() const;
     void setActivation_root_uri(const QString &activation_root_uri);
+    bool isAudioCd() const;
 
     bool isValid();
 

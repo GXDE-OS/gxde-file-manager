@@ -110,6 +110,18 @@ static inline QString sanitizeUDiskString(const QByteArray &value)
     return QString::fromUtf8(value).remove(QChar(u'\0'));
 }
 
+// Audio CDs are mounted by GVfs at cdda://, but the file view only accepts
+// local paths. Resolve the actual FUSE mount point for the given device URL.
+static DUrl audioCdOpenUrl(const DUrl &deviceUrl)
+{
+    if (deviceUrl.query().isEmpty())
+        return DUrl();
+    const QDiskInfo diskInfo = gvfsMountManager->getDiskInfo(deviceUrl.query());
+    if (!diskInfo.isAudioCd() || diskInfo.mounted_root_uri().isEmpty())
+        return DUrl();
+    return GvfsMountManager::getRealMountUrl(diskInfo);
+}
+
 ///###: be used for tag protocol.
 template<typename Ty>
 using iterator = typename QList<Ty>::iterator;
@@ -175,6 +187,15 @@ void AppController::actionOpenDisk(const QSharedPointer<DFMUrlBaseEvent> &event)
     QString id = fileUrl.query();
 
     if (!id.isEmpty()) {
+        const DUrl audioUrl = audioCdOpenUrl(fileUrl);
+        if (!audioUrl.isEmpty()) {
+            const QSharedPointer<DFMUrlListBaseEvent> &e =
+                    dMakeEventPointer<DFMUrlListBaseEvent>(event->sender(), DUrlList() << audioUrl);
+            e->setWindowId(event->windowId());
+            actionOpen(e);
+            return;
+        }
+
         const QDiskInfo &diskInfo = gvfsMountManager->getDiskInfo(id);
         if (diskInfo.can_mount()) {
             m_fmEvent = event;
@@ -213,6 +234,13 @@ void AppController::actionOpenInNewTab(const QSharedPointer<DFMUrlBaseEvent> &ev
 void AppController::actionOpenDiskInNewTab(const QSharedPointer<DFMUrlBaseEvent> &event)
 {
     const DUrl &fileUrl = event->url();
+    const DUrl audioUrl = audioCdOpenUrl(fileUrl);
+    if (!audioUrl.isEmpty()) {
+        const QSharedPointer<DFMUrlBaseEvent> &e = dMakeEventPointer<DFMUrlBaseEvent>(event->sender(), audioUrl);
+        e->setWindowId(event->windowId());
+        actionOpenInNewTab(e);
+        return;
+    }
     if (!QStorageInfo(fileUrl.toLocalFile()).isValid()) {
         m_fmEvent = event;
         actionMount(event);
@@ -237,6 +265,14 @@ void AppController::asyncOpenDiskInNewTab(const QString &path)
 void AppController::actionOpenDiskInNewWindow(const QSharedPointer<DFMUrlBaseEvent> &event)
 {
     const DUrl &fileUrl = event->url();
+    const DUrl audioUrl = audioCdOpenUrl(fileUrl);
+    if (!audioUrl.isEmpty()) {
+        const QSharedPointer<DFMUrlListBaseEvent> &e =
+                dMakeEventPointer<DFMUrlListBaseEvent>(event->sender(), DUrlList() << audioUrl);
+        e->setWindowId(event->windowId());
+        actionOpenInNewWindow(e);
+        return;
+    }
     if (!QStorageInfo(fileUrl.toLocalFile()).isValid()) {
         m_fmEvent = event;
         actionMount(event);
@@ -475,6 +511,13 @@ void AppController::actionMount(const QSharedPointer<DFMUrlBaseEvent> &event)
     QSharedPointer<DBlockDevice> blkdev(DDiskManager::createBlockDevice(udiskspath));
     QSharedPointer<DDiskDevice> drive(DDiskManager::createDiskDevice(blkdev->drive()));
     if (drive->optical()) {
+        const QDiskInfo diskInfo = gvfsMountManager->getDiskInfo(fileUrl.query());
+        if (diskInfo.isAudioCd()) {
+            // Let GVfs mount cdda://; the subscriber opens the mount when it
+            // becomes available, just like a regular mounted optical disc.
+            gvfsMountManager->mount(diskInfo);
+            return;
+        }
         QtConcurrent::run([=] {
             ISOMaster->acquireDevice(fileUrl.query());
             DISOMasterNS::DeviceProperty dp = ISOMaster->getDeviceProperty();
@@ -499,6 +542,12 @@ void AppController::actionMountImage(const QSharedPointer<DFMUrlBaseEvent> &even
 void AppController::actionUnmount(const QSharedPointer<DFMUrlBaseEvent> &event)
 {
     const DUrl &fileUrl = event->url();
+    const QDiskInfo diskInfo = gvfsMountManager->getDiskInfo(fileUrl.query());
+    if (diskInfo.isAudioCd()) {
+        // Audio CD is a GVfs cdda:// mount, not a UDisks filesystem mount.
+        gvfsMountManager->unmount(diskInfo);
+        return;
+    }
     QString udiskspath = fileUrl.query();
     udiskspath.replace("/dev/", "/org/freedesktop/UDisks2/block_devices/");
     QScopedPointer<DBlockDevice> blkdev(DDiskManager::createBlockDevice(udiskspath));

@@ -1,3 +1,14 @@
+gxde-file-manager (6.4.45) UNRELEASED; urgency=medium
+
+  * fix: show an audio CD only once under External Disk by ignoring the
+    unshadowed cdda:// mount and not exposing cdda:// as a device ID
+  * fix: open the audio CD's tracks through the GVfs FUSE path (click,
+    new window/tab, re-mount) instead of an unhandled cdda:// URL
+  * fix: mount cdda:// on demand, unmount it through GVfs, and remove stale
+    device entries when the volume disappears
+
+  -- shenmo <shenmo@spark-app.store>  Mon, 21 Dec 2026 01:30:00 +0800
+
 gxde-file-manager (6.4.44) UNRELEASED; urgency=medium
 
   * fix: keep audio CDs visible as physical CD-ROM devices while merging the
