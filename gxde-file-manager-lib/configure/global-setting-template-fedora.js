@@ -162,24 +162,6 @@
             "name": qsTranslate("GenerateSettingTranslate", "Advanced"),
             "groups": [
                 {
-                  "key": "index",
-                  "name": qsTranslate("GenerateSettingTranslate", "Index"),
-                  "options": [
-                    {
-                            "key": "index_internal",
-                            "text": qsTranslate("GenerateSettingTranslate", "Auto index internal disk"),
-                            "type": "checkbox",
-                            "default": true
-                    },
-                    {
-                            "key": "index_external",
-                            "text": qsTranslate("GenerateSettingTranslate", "Index external storage device after connected to computer"),
-                            "type": "checkbox",
-                            "default": false
-                    }
-                    ]
-                },
-                {
                     "key": "search",
                     "name": "",
                     "options": [

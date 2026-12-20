@@ -171,7 +171,8 @@ void DFMSideBarPrivate::initSidebarItemVisibility()
         DFMApplication::GA_ShowTrashEntry,
         DFMApplication::GA_ShowComputerEntry,
         DFMApplication::GA_ShowNetworkEntry,
-        DFMApplication::GA_ShowTagEntry
+        DFMApplication::GA_ShowTagEntry,
+        DFMApplication::GA_HiddenSystemPartition
     };
 
     for (const DFMApplication::GenericAttribute &ga : sidebarAttributes) {
@@ -240,6 +241,10 @@ void DFMSideBarPrivate::updateSidebarItemVisibility(DFMApplication::GenericAttri
         break;
     case DFMApplication::GA_ShowTagEntry:
         groupType = DFMSideBar::GroupName::Tag;
+        break;
+    case DFMApplication::GA_HiddenSystemPartition:
+        url = DUrl::fromUserInput(DFMStandardPaths::location(DFM_STD_LOCATION::Root));
+        groupType = DFMSideBar::GroupName::Device;
         break;
     default:
         return;

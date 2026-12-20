@@ -207,6 +207,8 @@ protected:
 
 private:
     void sortDiskItems();
+    bool isHiddenSystemDevice(const UDiskDeviceInfoPointer &device) const;
+    void updateSystemPartitionVisibility(bool hidden);
 
     QString m_viewId;
     TitleLine* m_systemTitleLine=NULL;

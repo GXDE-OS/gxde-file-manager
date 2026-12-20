@@ -135,8 +135,6 @@ private:
         {"advance.items_in_sidebar.computer", DFMApplication::GA_ShowComputerEntry},
         {"advance.items_in_sidebar.network", DFMApplication::GA_ShowNetworkEntry},
         {"advance.items_in_sidebar.tags", DFMApplication::GA_ShowTagEntry},
-        {"advance.index.index_internal", DFMApplication::GA_IndexInternal},
-        {"advance.index.index_external", DFMApplication::GA_IndexExternal},
         {"advance.search.show_hidden", DFMApplication::GA_ShowedHiddenOnSearch},
         {"advance.preview.file_thumbnail_preview", DFMApplication::GA_PreviewFileThumbnail},
         {"advance.preview.optical_remote_thumbnail_preview", DFMApplication::GA_PreviewFileThumbnailOnOpticalAndRemote},

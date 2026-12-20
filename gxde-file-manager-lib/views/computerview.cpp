@@ -854,10 +854,22 @@ void ComputerView::initConnect()
     connect(m_statusBar->scalingSlider(), &DSlider::valueChanged, this, &ComputerView::saveViewState);
     connect(DFMApplication::instance(), &DFMApplication::iconSizeLevelChanged, this, &ComputerView::resizeAllItemsBySizeIndex);
     connect(DFMApplication::instance(), &DFMApplication::genericAttributeChanged, this,
-            [this](DFMApplication::GenericAttribute ga, const QVariant &) {
-        if (ga != DFMApplication::GA_ShowHoverBox) {
+            [this](DFMApplication::GenericAttribute ga, const QVariant &value) {
+        if (ga == DFMApplication::GA_HiddenMyDirectories) {
+            const bool hidden = value.toBool();
+            m_systemTitleLine->setVisible(!hidden);
+            m_systemFlowLayout->setEnabled(!hidden);
+            for (ComputerViewItem *item : m_systemItems)
+                item->setVisible(!hidden);
+            updateStatusBar();
             return;
         }
+        if (ga == DFMApplication::GA_HiddenSystemPartition) {
+            updateSystemPartitionVisibility(value.toBool());
+            return;
+        }
+        if (ga != DFMApplication::GA_ShowHoverBox)
+            return;
 
         const auto updateItems = [](const QMap<QString, ComputerViewItem *> &items) {
             for (ComputerViewItem *item : items) {
@@ -871,6 +883,34 @@ void ComputerView::initConnect()
     });
     connect(fileSignalManager, &FileSignalManager::requestRename, this, &ComputerView::onRequestEdit);
 
+}
+
+bool ComputerView::isHiddenSystemDevice(const UDiskDeviceInfoPointer &device) const
+{
+    if (!DFMApplication::genericAttribute(DFMApplication::GA_HiddenSystemPartition).toBool() || !device)
+        return false;
+
+    const QDiskInfo info = device->getDiskInfo();
+    return info.mounted_root_uri() == "/" || device->getMountPointUrl().toLocalFile() == "/";
+}
+
+void ComputerView::updateSystemPartitionVisibility(bool hidden)
+{
+    QList<UDiskDeviceInfoPointer> rootDevices;
+    for (const UDiskDeviceInfoPointer &device : deviceListener->getDeviceList()) {
+        const QDiskInfo info = device->getDiskInfo();
+        if (info.mounted_root_uri() == "/" || device->getMountPointUrl().toLocalFile() == "/")
+            rootDevices << device;
+    }
+
+    if (hidden) {
+        for (const UDiskDeviceInfoPointer &device : rootDevices)
+            volumeRemoved(device);
+        if (m_nativeItems.contains("/"))
+            volumeRemoved(m_nativeItems.value("/")->deviceInfo());
+    } else {
+        loadNativeItems();
+    }
 }
 
 void ComputerView::loadSystemItems()
@@ -976,7 +1016,9 @@ void ComputerView::updateStatusBar()
     } else {
         DFMEvent event(this);
         event.setWindowId(window()->internalWinId());
-        const int number = m_systemItems.count() + m_nativeItems.count() + m_removableItems.count();
+        const bool hiddenMyDirectories = DFMApplication::genericAttribute(DFMApplication::GA_HiddenMyDirectories).toBool();
+        const int number = (hiddenMyDirectories ? 0 : m_systemItems.count())
+                + m_nativeItems.count() + m_removableItems.count();
         m_statusBar->itemCounted(event, number);
     }
 }
@@ -1102,6 +1144,8 @@ void ComputerView::sortDiskItems()
 
 void ComputerView::volumeAdded(UDiskDeviceInfoPointer device)
 {
+    if (isHiddenSystemDevice(device))
+        return;
     qDebug() << "===========volumeAdded=============" << device->getId() << m_nativeItems.contains(device->getId()) << m_removableItems.contains(device->getId());
     qDebug() << device->getDiskInfo();
     const QString id = device->getId();
