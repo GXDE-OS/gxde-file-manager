@@ -1,3 +1,14 @@
+gxde-file-manager (6.4.41) UNRELEASED; urgency=medium
+
+  * fix: 文件管理器右键「设为壁纸」同步锁屏壁纸时优先调用 gxde-lock 2.x 的
+    top.gxde.Lock（保存 ~/.local/share/gxde-lock/lock-wallpaper-override
+    并转发 gxdm 登录界面），仅在其不可用时回退旧 gxdm 的
+    top.gxde.DisplayManager；修复只写登录界面覆盖文件、实际锁屏壁纸不生效
+    的问题；桌面面板内嵌旧壁纸选择器的锁屏同步逻辑一并修正
+  * docs: README 与 DBus 文档补充锁屏壁纸同步接口契约
+
+ -- shenmo <shenmo@spark-app.store>  Sun, 20 Dec 2026 19:00:00 +0800
+
 gxde-file-manager (6.4.40) UNRELEASED; urgency=medium
 
   * Wayland 下复制/删除任务窗口与“打开方式”弹窗居中到打开它们的文件

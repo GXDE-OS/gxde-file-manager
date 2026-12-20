@@ -164,6 +164,14 @@ Execute `gxde-file-manager`
   file path/name instead of the `custom-wallpapers` md5 copy. Transient APIs,
   lock screen and screensaver do not write it; it lives outside
   `custom-wallpapers` and is not part of retention.
+- Lock-screen sync: right-click "set as wallpaper" (`FileUtils::setBackground`)
+  tries gxde-lock 2.x `top.gxde.Lock.SetLockWallpaperOverride` first (gxde-lock
+  stores `~/.local/share/gxde-lock/lock-wallpaper-override` and forwards the
+  change to gxdm), and only falls back to gxdm's
+  `top.gxde.DisplayManager.SetLockWallpaperOverride` when `top.gxde.Lock` is
+  unavailable. The legacy embedded wallpaper chooser in `gxde-desktop-panel`
+  follows the same order (the desktop entry launches the standalone
+  `gxde-wallpaper-chooser`).
 
 See [doc/notes/dynamic-wallpaper-dbus-api.md](doc/notes/dynamic-wallpaper-dbus-api.md)
 for the full DBus contract.

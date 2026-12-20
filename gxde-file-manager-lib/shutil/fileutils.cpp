@@ -84,18 +84,44 @@ void setGxdeLockWallpaperOverride(const QString &pictureFilePath)
         return;
 
     QDBusConnectionInterface *dbusInterface = bus.interface();
-    if (!dbusInterface
-            || !dbusInterface->isServiceRegistered(
-                QStringLiteral("top.gxde.DisplayManager")).value()) {
+    if (!dbusInterface)
         return;
+
+    struct LockEndpoint {
+        const char *service;
+        const char *path;
+        const char *iface;
+    };
+    // gxde-lock 2.x 的 top.gxde.Lock 会同时保存用户锁屏封面并转发 gxdm；
+    // 仅当它不可用时回退旧 gxdm 的 top.gxde.DisplayManager（只写登录界面覆盖）。
+    static const LockEndpoint endpoints[] = {
+        {"top.gxde.Lock", "/top/gxde/Lock", "top.gxde.Lock"},
+        {"top.gxde.DisplayManager", "/top/gxde/DisplayManager",
+         "top.gxde.DisplayManager"},
+    };
+    const LockEndpoint *endpoint = nullptr;
+    for (const LockEndpoint &candidate : endpoints) {
+        if (dbusInterface->isServiceRegistered(
+                QString::fromLatin1(candidate.service)).value()) {
+            endpoint = &candidate;
+            break;
+        }
     }
+    if (!endpoint)
+        return;
+
+    const QString canonical = pictureInfo.canonicalFilePath().isEmpty()
+        ? pictureInfo.absoluteFilePath()
+        : pictureInfo.canonicalFilePath();
+    if (canonical.isEmpty())
+        return;
 
     QDBusMessage call = QDBusMessage::createMethodCall(
-        QStringLiteral("top.gxde.DisplayManager"),
-        QStringLiteral("/top/gxde/DisplayManager"),
-        QStringLiteral("top.gxde.DisplayManager"),
+        QString::fromLatin1(endpoint->service),
+        QString::fromLatin1(endpoint->path),
+        QString::fromLatin1(endpoint->iface),
         QStringLiteral("SetLockWallpaperOverride"));
-    call << pictureInfo.canonicalFilePath();
+    call << canonical;
     bus.call(call, QDBus::NoBlock);
 }
 

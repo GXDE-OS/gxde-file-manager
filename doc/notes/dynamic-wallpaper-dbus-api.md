@@ -157,7 +157,11 @@ daemon/chooser 顺序一致）：
   retention；库外文件拷贝/复用 + `Appearance.Set` + gsettings 兜底）
 - `FileUtils::setBackground`：X11 分支 `>= 100 MiB` 优先调用面板
   `SetWallpaperTransient`；面板不可用/调用失败时兜底直接写 gsettings（同样不拷贝）；
-  Wayland 分支本来就直写 gsettings（持久化 helper 同样库内优先）；锁屏 override 保持同步
+  Wayland 分支本来就直写 gsettings（持久化 helper 同样库内优先）；锁屏 override 保持同步：
+  优先调用 gxde-lock 2.x 的 `top.gxde.Lock.SetLockWallpaperOverride`（同时保存
+  `~/.local/share/gxde-lock/lock-wallpaper-override` 并转发 gxdm），仅在该服务不可用时
+  回退旧 gxdm 的 `top.gxde.DisplayManager.SetLockWallpaperOverride`；桌面面板内嵌旧选择器
+  的锁屏同步同一顺序
 - `SetDynamicWallpaper`：从不调用 daemon；`dynamicWallpaper` 配置写入 persist 的结果
   （库内文件/库外 `< 100 MiB` 为库内路径，库外 `>= 100 MiB` 为原路径）并播放该路径
 

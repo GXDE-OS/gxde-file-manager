@@ -81,18 +81,33 @@ static void setGxdeLockWallpaperOverride(const QString &wallpaper) {
     }
 
     QDBusConnectionInterface *dbus_interface = bus.interface();
-    if (!dbus_interface
-            || !dbus_interface->isServiceRegistered(GxdeDisplayManagerServ).value()) {
+    if (!dbus_interface)
         return;
-    }
 
     const QUrl url(wallpaper);
     const QString path = url.isLocalFile() ? url.toLocalFile() : wallpaper;
     if (!path.startsWith('/'))
         return;
 
-    QDBusMessage call = QDBusMessage::createMethodCall(GxdeDisplayManagerServ,
-        GxdeDisplayManagerPath, GxdeDisplayManagerIface,
+    // gxde-lock 2.x 的 top.gxde.Lock 同时保存用户锁屏封面并转发 gxdm；
+    // 仅当它不可用时回退旧 gxdm 的 top.gxde.DisplayManager。
+    QString service;
+    QString objectPath;
+    QString iface;
+    if (dbus_interface->isServiceRegistered(QStringLiteral("top.gxde.Lock")).value()) {
+        service = QStringLiteral("top.gxde.Lock");
+        objectPath = QStringLiteral("/top/gxde/Lock");
+        iface = QStringLiteral("top.gxde.Lock");
+    } else if (dbus_interface->isServiceRegistered(GxdeDisplayManagerServ).value()) {
+        service = GxdeDisplayManagerServ;
+        objectPath = GxdeDisplayManagerPath;
+        iface = GxdeDisplayManagerIface;
+    } else {
+        return;
+    }
+
+    QDBusMessage call = QDBusMessage::createMethodCall(service,
+        objectPath, iface,
         "SetLockWallpaperOverride");
     call << path;
     bus.call(call, QDBus::NoBlock);
