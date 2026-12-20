@@ -27,6 +27,8 @@
 #include "app/filesignalmanager.h"
 #include "views/windowmanager.h"
 #include "ddiskmanager.h"
+#include "gvfs/gvfsmountmanager.h"
+#include "gvfs/qvolume.h"
 #include "disomaster.h"
 
 #include <QMenu>
@@ -137,6 +139,18 @@ void DFMSideBarOpticalDevItem::itemOnClick()
         return;
     }
     if (drv->mediaAvailable()) {
+        // Audio CDs are exposed by GVfs as a cdda:// shadow mount.  Open that
+        // view directly instead of sending the physical /dev/srN through the
+        // data-disc mounting path.
+        const QVolume audioVolume = GvfsMountManager::getVolumeByUnixDevice(
+                    sanitizeUDiskString(blk->device()));
+        if (audioVolume.isMounted()
+                && audioVolume.mounted_root_uri().startsWith(QStringLiteral("cdda://"))) {
+            DFileManagerWindow *wnd = qobject_cast<DFileManagerWindow *>(topLevelWidget());
+            wnd->cd(DUrl(audioVolume.mounted_root_uri()));
+            return;
+        }
+
         DUrl newUrl;
         newUrl.setQuery(sanitizeUDiskString(blk->device()));
         DFileManagerWindow *wnd = qobject_cast<DFileManagerWindow *>(topLevelWidget());
@@ -152,6 +166,14 @@ void DFMSideBarOpticalDevItem::itemOnClick()
 void DFMSideBarOpticalDevItem::eject()
 {
     if (drv->ejectable()) {
+        const QVolume audioVolume = GvfsMountManager::getVolumeByUnixDevice(
+                    sanitizeUDiskString(blk->device()));
+        if (audioVolume.isMounted()
+                && audioVolume.mounted_root_uri().startsWith(QStringLiteral("cdda://"))) {
+            GvfsMountManager::eject_mounted(audioVolume.mounted_root_uri());
+            return;
+        }
+
         blk->unmount({});
         drv->eject({});
     }

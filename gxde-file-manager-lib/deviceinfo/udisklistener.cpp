@@ -499,6 +499,13 @@ bool UDiskListener::isMountedRemovableDiskExits()
 
 void UDiskListener::addMountDiskInfo(const QDiskInfo &diskInfo)
 {
+    // GVfs exposes an audio CD as a shadow cdda:// mount whose unix device is
+    // the same /dev/srN as the physical optical drive.  Do not let that
+    // virtual volume replace the real optical device in the device map.
+    if (diskInfo.mounted_root_uri().startsWith(QStringLiteral("cdda://"))) {
+        return;
+    }
+
     qDebug() << diskInfo;
     UDiskDeviceInfoPointer device;
     if (m_map.value(diskInfo.id())) {
@@ -557,6 +564,14 @@ void UDiskListener::removeMountDiskInfo(const QDiskInfo &diskInfo)
 
 void UDiskListener::addVolumeDiskInfo(const QDiskInfo &diskInfo)
 {
+    // cdda:// is a virtual audio-track view of the optical drive, not a
+    // second removable device.  Keeping it out of m_map prevents it from
+    // overwriting the physical CD-ROM entry with an unmountable network item.
+    if (diskInfo.activation_root_uri().startsWith(QStringLiteral("cdda://"))
+            || diskInfo.mounted_root_uri().startsWith(QStringLiteral("cdda://"))) {
+        return;
+    }
+
     if (diskInfo.id().isEmpty()) {
         return;
     }
@@ -577,6 +592,11 @@ void UDiskListener::addVolumeDiskInfo(const QDiskInfo &diskInfo)
 
 void UDiskListener::removeVolumeDiskInfo(const QDiskInfo &diskInfo)
 {
+    if (diskInfo.activation_root_uri().startsWith(QStringLiteral("cdda://"))
+            || diskInfo.mounted_root_uri().startsWith(QStringLiteral("cdda://"))) {
+        return;
+    }
+
     UDiskDeviceInfoPointer device;
     qDebug() << diskInfo << m_list;
     if (m_map.contains(diskInfo.id())) {
@@ -587,7 +607,7 @@ void UDiskListener::removeVolumeDiskInfo(const QDiskInfo &diskInfo)
         foreach (UDiskDeviceInfoPointer d, getDeviceList()) {
             qDebug() << d->getDiskInfo();
 
-            if (!(diskInfo.uuid().isEmpty() && d->getDiskInfo().uuid() == diskInfo.uuid())
+            if ((!diskInfo.uuid().isEmpty() && d->getDiskInfo().uuid() == diskInfo.uuid())
                     || d->getDiskInfo().id() == diskInfo.id()) {
                 device = d;
                 break;
