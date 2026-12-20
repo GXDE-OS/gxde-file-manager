@@ -955,10 +955,6 @@ void GvfsMountManager::updateDiskInfos()
     foreach (QString key, Volumes_Drive_Keys) {
         if (Volumes.contains(key)){
             QVolume volume = Volumes.value(key);
-            if (volume.activation_root_uri().startsWith(QStringLiteral("cdda://"))
-                    || volume.mounted_root_uri().startsWith(QStringLiteral("cdda://"))) {
-                continue;
-            }
             QDiskInfo diskInfo = qVolumeToqDiskInfo(volume);
             DiskInfos.insert(diskInfo.id(), diskInfo);
             qCDebug(mountManager()) << diskInfo;
@@ -968,10 +964,6 @@ void GvfsMountManager::updateDiskInfos()
     foreach (QString key, Volumes_No_Drive_Keys) {
         if (Volumes.contains(key)){
             QVolume volume = Volumes.value(key);
-            if (volume.activation_root_uri().startsWith(QStringLiteral("cdda://"))
-                    || volume.mounted_root_uri().startsWith(QStringLiteral("cdda://"))) {
-                continue;
-            }
             QDiskInfo diskInfo = qVolumeToqDiskInfo(volume);
             if (diskInfo.type() == "iphone"){
                 if (diskInfo.activation_root_uri() != QString("afc://%1/").arg(diskInfo.uuid())){

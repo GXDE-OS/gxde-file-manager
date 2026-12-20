@@ -499,13 +499,6 @@ bool UDiskListener::isMountedRemovableDiskExits()
 
 void UDiskListener::addMountDiskInfo(const QDiskInfo &diskInfo)
 {
-    // GVfs exposes an audio CD as a shadow cdda:// mount whose unix device is
-    // the same /dev/srN as the physical optical drive.  Do not let that
-    // virtual volume replace the real optical device in the device map.
-    if (diskInfo.mounted_root_uri().startsWith(QStringLiteral("cdda://"))) {
-        return;
-    }
-
     qDebug() << diskInfo;
     UDiskDeviceInfoPointer device;
     if (m_map.value(diskInfo.id())) {
@@ -564,15 +557,24 @@ void UDiskListener::removeMountDiskInfo(const QDiskInfo &diskInfo)
 
 void UDiskListener::addVolumeDiskInfo(const QDiskInfo &diskInfo)
 {
-    // cdda:// is a virtual audio-track view of the optical drive, not a
-    // second removable device.  Keeping it out of m_map prevents it from
-    // overwriting the physical CD-ROM entry with an unmountable network item.
-    if (diskInfo.activation_root_uri().startsWith(QStringLiteral("cdda://"))
-            || diskInfo.mounted_root_uri().startsWith(QStringLiteral("cdda://"))) {
+    if (diskInfo.id().isEmpty()) {
         return;
     }
 
-    if (diskInfo.id().isEmpty()) {
+    const bool isAudioCd = diskInfo.activation_root_uri().startsWith(QStringLiteral("cdda://"));
+    if (isAudioCd && m_map.contains(diskInfo.id())) {
+        // GVfs and UDisks use the same /dev/srN identifier.  Merge only the
+        // cdda mount state into the physical optical device instead of
+        // replacing its optical metadata and sidebar identity.
+        UDiskDeviceInfoPointer device = m_map.value(diskInfo.id());
+        QDiskInfo merged = device->getDiskInfo();
+        merged.setName(diskInfo.name());
+        merged.setMounted_root_uri(diskInfo.mounted_root_uri());
+        merged.setActivation_root_uri(diskInfo.activation_root_uri());
+        merged.setCan_unmount(!diskInfo.mounted_root_uri().isEmpty());
+        merged.setHas_volume(true);
+        device->setDiskInfo(merged);
+        emit volumeChanged(device);
         return;
     }
 
@@ -592,8 +594,19 @@ void UDiskListener::addVolumeDiskInfo(const QDiskInfo &diskInfo)
 
 void UDiskListener::removeVolumeDiskInfo(const QDiskInfo &diskInfo)
 {
-    if (diskInfo.activation_root_uri().startsWith(QStringLiteral("cdda://"))
-            || diskInfo.mounted_root_uri().startsWith(QStringLiteral("cdda://"))) {
+    // The cdda volume shares /dev/srN with the physical optical device.  Its
+    // removal is only the virtual audio-track view going away; keep the
+    // physical CD-ROM entry so the sidebar can immediately reflect the drive.
+    if (diskInfo.activation_root_uri().startsWith(QStringLiteral("cdda://"))) {
+        if (m_map.contains(diskInfo.id())) {
+            UDiskDeviceInfoPointer device = m_map.value(diskInfo.id());
+            QDiskInfo restored = device->getDiskInfo();
+            restored.setMounted_root_uri(QString());
+            restored.setActivation_root_uri(QString());
+            restored.setCan_unmount(false);
+            device->setDiskInfo(restored);
+            emit volumeChanged(device);
+        }
         return;
     }
 

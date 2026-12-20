@@ -1,3 +1,10 @@
+gxde-file-manager (6.4.44) UNRELEASED; urgency=medium
+
+  * fix: keep audio CDs visible as physical CD-ROM devices while merging the
+    GVfs cdda:// track view into the existing optical device state
+
+  -- shenmo <shenmo@spark-app.store>  Mon, 21 Dec 2026 00:20:00 +0800
+
 gxde-file-manager (6.4.43) UNRELEASED; urgency=medium
 
   * fix: treat GVfs cdda:// audio CDs as the existing physical CD-ROM instead
