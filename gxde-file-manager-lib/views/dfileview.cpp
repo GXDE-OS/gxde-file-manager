@@ -63,6 +63,8 @@
 #include "shutil/mimesappsmanager.h"
 #include "fileoperations/filejob.h"
 #include "deviceinfo/udisklistener.h"
+#include "gvfs/gvfsmountmanager.h"
+#include "gvfs/qdiskinfo.h"
 
 #include "singleton.h"
 #include "interfaces/dfilemenumanager.h"
@@ -2126,6 +2128,23 @@ void DFileView::initConnects()
     connect(model(), &DFileSystemModel::dataChanged, this, &DFileView::handleDataChanged);
     connect(model(), &DFileSystemModel::stateChanged, this, &DFileView::onModelStateChanged);
     connect(model(), &DFileSystemModel::rootUrlDeleted, this, &DFileView::onRootUrlDeleted);
+
+    // GVfs sub-mounts (audio CD, MTP, AFC, network shares, ...) appear inside
+    // the FUSE tree. When one is removed its directory disappears without a
+    // reliable inotify delete event, so watch the mount signals instead. If
+    // this view was showing that now-missing directory, go back to Computer.
+    const auto leaveRemovedGvfs = [this]() {
+        const QString rootPath = rootUrl().toLocalFile();
+        if (!rootPath.startsWith(QStringLiteral("/run/user/"))
+                || !rootPath.contains(QStringLiteral("/gvfs/")))
+            return;
+        QTimer::singleShot(200, this, [this, rootPath]() {
+            if (rootUrl().toLocalFile() == rootPath && !QFileInfo::exists(rootPath))
+                requestCdTo(DUrl::fromComputerFile(QStringLiteral("/")));
+        });
+    };
+    connect(gvfsMountManager, &GvfsMountManager::mount_removed, this, leaveRemovedGvfs);
+    connect(gvfsMountManager, &GvfsMountManager::volume_removed, this, leaveRemovedGvfs);
 
     connect(this, &DFileView::iconSizeChanged, this, &DFileView::updateHorizontalOffset, Qt::QueuedConnection);
     connect(verticalScrollBar(), &QScrollBar::valueChanged, this, &DFileView::updateModelActiveIndex);

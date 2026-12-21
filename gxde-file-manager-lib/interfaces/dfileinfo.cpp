@@ -807,8 +807,14 @@ void DFileInfo::refresh()
 
 DUrl DFileInfo::goToUrlWhenDeleted() const
 {
-    if (deviceListener->isInDeviceFolder(absoluteFilePath())
-            || absoluteFilePath().startsWith("/run/user" /*for gvfs mount point*/)) {
+    const QString path = absoluteFilePath();
+    if (path.startsWith("/run/user") && path.contains("/gvfs/")) {
+        // GVfs views are transient; after one disappears go back to Computer
+        // rather than leaving a stale directory on screen.
+        return DUrl::fromComputerFile("/");
+    }
+    if (deviceListener->isInDeviceFolder(path)
+            || path.startsWith("/run/user" /*for gvfs mount point*/)) {
         return DUrl::fromLocalFile(QDir::homePath());
     }
 
