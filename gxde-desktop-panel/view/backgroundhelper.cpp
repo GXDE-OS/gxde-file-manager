@@ -20,6 +20,7 @@
  */
 #include "backgroundhelper.h"
 #include "videowallpaperplayer.h"
+#include "wallpaperfadeoverlay.h"
 #include "util/xcb/xcb.h"
 #include "util/wayland/layershellhelper.h"
 #include "waylandutils.h"
@@ -39,11 +40,15 @@
 #include <QDBusConnectionInterface>
 #include <QFileInfo>
 #include <QMimeDatabase>
+#include <QPainter>
+#include <QStyle>
 #include <QUrl>
 #include <QtMath>
 BackgroundHelper *BackgroundHelper::desktop_instance = nullptr;
 
 namespace {
+
+constexpr int kWallpaperFadeDurationMs = 300;
 
 QSize pixelSize(const QSize& logicalSize, qreal pixelRatio) {
     return QSize(qRound(logicalSize.width() * pixelRatio),
@@ -55,6 +60,43 @@ QRect pixelRect(const QRect& logicalRect, const QPoint& logicalOrigin,
     return QRect(QPoint(qRound((logicalRect.x() - logicalOrigin.x()) * pixelRatio),
         qRound((logicalRect.y() - logicalOrigin.y()) * pixelRatio)),
             pixelSize(logicalRect.size(), pixelRatio));
+}
+
+// 把背景 QLabel 当前显示的静态壁纸复刻成一张与窗口同尺寸、同 DPR 的快照，
+// 保留 QLabel 的对齐方式（居中/适应/拉伸/跨屏裁剪后的结果都在 pixmap 里）。
+QPixmap composeStaticSnapshot(QLabel *label)
+{
+    if (!label)
+        return QPixmap();
+
+    const QPixmap current = label->pixmap();
+    if (current.isNull() || label->size().isEmpty())
+        return QPixmap();
+
+    const qreal dpr = label->devicePixelRatioF() > 0
+        ? label->devicePixelRatioF() : 1.0;
+    QPixmap snapshot(pixelSize(label->size(), dpr));
+    if (snapshot.isNull())
+        return QPixmap();
+
+    snapshot.setDevicePixelRatio(dpr);
+    snapshot.fill(Qt::transparent);
+
+    QPainter painter(&snapshot);
+    const qreal pixmapDpr = current.devicePixelRatio() > 0
+        ? current.devicePixelRatio() : 1.0;
+    const QSize logicalPixmapSize(qRound(current.width() / pixmapDpr),
+                                  qRound(current.height() / pixmapDpr));
+    Qt::Alignment alignment = label->alignment();
+    if (alignment == 0)
+        alignment = Qt::AlignLeft | Qt::AlignVCenter;
+    const QRect targetRect(QPoint(0, 0), label->size());
+    const QRect aligned = QStyle::alignedRect(label->layoutDirection(),
+                                              alignment,
+                                              logicalPixmapSize,
+                                              targetRect);
+    painter.drawPixmap(aligned.topLeft(), current);
+    return snapshot;
 }
 
 // 尽力通知 com.deepin.wm 切换当前工作区背景，供 X11 等由 WM 绘制壁纸的会话使用。
@@ -95,6 +137,8 @@ BackgroundHelper::BackgroundHelper(bool preview, QObject* parent)
     }
 
     onWMChanged();
+    // 启动阶段（包括随后的首次预览设置）的首次媒体应用不触发淡化
+    suppressTransitionsTemporarily();
 
     m_weatherTimer.setInterval(30 * 60 * 1000);
     connect(&m_weatherTimer, &QTimer::timeout, this, &BackgroundHelper::startDownloadWeatherImage);
@@ -141,6 +185,9 @@ bool BackgroundHelper::eventFilter(QObject *watched, QEvent *event)
     if (event->type() == QEvent::Resize) {
         QLabel *background = qobject_cast<QLabel *>(watched);
         if (background && backgroundMap.values().contains(background)) {
+            // 几何变化不触发壁纸切换淡化；若恰好有旧快照在淡出，
+            // 快照尺寸已不匹配，直接结束它并显示当前背景
+            removeFadeOverlay(background);
             m_surfaceGeometryRefreshTimer.start();
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
             // 视频呈现控件铺满背景窗口并跟随其尺寸
@@ -199,25 +246,82 @@ void BackgroundHelper::setBackground(const QString &path)
 
     const QString newWallpaper = path.startsWith("file:") ? QUrl(path).toLocalFile() : path;
 
-    if (m_previuew) {
-        // 预览模式(壁纸选择器)：切回静态图预览时只需停掉视频预览，
-        // 不能动持久化配置，也不能发DBus变更信号
+    // 桌面模式下，只有换到不同的静态壁纸时动态壁纸才让位并被移除
+    //（保持原语义）；预览模式下切回静态预览则总是停止视频预览，
+    // 但不能动持久化配置，也不能发 DBus 变更信号。
+    const bool stopDynamic = m_previuew
+        ? (m_mediaKind == WallpaperMediaKind::Video)
+        : (!currentWallpaper.isEmpty() && newWallpaper != currentWallpaper);
+
+    if ((m_mediaKind == WallpaperMediaKind::Video) && !stopDynamic) {
+        // 视频仍在显示（例如重复刷新同路径静态壁纸）：只更新下层静态图，
+        // 可见媒体不变，不触发过渡
+        currentWallpaper = newWallpaper;
+        backgroundPixmap = QPixmap(currentWallpaper);
+        refreshBackgroundState();
+        return;
+    }
+
+    const bool sameImage = (m_mediaKind == WallpaperMediaKind::Image)
+        && (m_mediaPath == newWallpaper)
+        && (currentWallpaper == newWallpaper)
+        && !backgroundPixmap.isNull();
+    if (sameImage && !stopDynamic) {
+        // 同一路径的重复 refresh：不改动画面，也不淡化
+        return;
+    }
+
+    const bool mediaChanged = !sameImage || stopDynamic;
+    const bool animate = mediaChanged && !m_suppressWallpaperTransition;
+    QHash<QLabel *, QPixmap> snapshots;
+    if (mediaChanged) {
+        if (animate) {
+            cancelWallpaperTransitions();
+            // 必须在停旧视频/改静态图之前抓取旧画面
+            snapshots = captureScreenSnapshots();
+        } else {
+            cancelWallpaperTransitions();
+        }
+    }
+
+    bool notifyDynamicStopped = false;
+    if (stopDynamic) {
+        // 预览模式只停播放，绝不能清持久化配置或发变更信号
+        const bool hadDynamic = !m_previuew && !m_dynamicWallpaper.isEmpty();
         stopVideoPlayback();
-    } else if (!currentWallpaper.isEmpty() && newWallpaper != currentWallpaper) {
-        // 用户通过控制中心/壁纸选择器设置了新的静态壁纸时，
-        // 动态壁纸让位并被移除（含多工作区切换到不同静态壁纸的情况）
-        stopDynamicWallpaper();
+        m_videoFailed = false;
+        if (hadDynamic) {
+            m_dynamicWallpaper.clear();
+            QFile::remove(dynamicWallpaperConfigPath());
+            notifyDynamicStopped = true;
+        }
+    } else if (m_previuew && m_videoPlayer) {
+        // 与旧行为保持一致：预览模式切静态总停掉视频预览（无可见视频时为空操作）
+        stopVideoPlayback();
+        m_videoFailed = false;
     }
 
     currentWallpaper = newWallpaper;
     backgroundPixmap = QPixmap(currentWallpaper);
+    m_mediaKind = WallpaperMediaKind::Image;
+    m_mediaPath = newWallpaper;
 
-    refreshBackground();
+    if (notifyDynamicStopped)
+        Q_EMIT dynamicWallpaperChanged(QString());
+
+    // 只刷新一轮（静态壁纸 + 天气/显示方式状态），避免旧实现先停视频刷新一次、
+    // 再设置新静态图刷新一次造成两次淡化/两次重绘
+    refreshBackgroundState();
+    if (animate && !snapshots.isEmpty())
+        presentWallpaperTransition(snapshots, false);
 }
 
 void BackgroundHelper::setVisible(bool visible)
 {
     m_visible = visible;
+
+    if (!visible)
+        cancelWallpaperTransitions();
 
     for (QLabel *l : backgroundMap) {
         l->setVisible(visible);
@@ -246,6 +350,10 @@ void BackgroundHelper::onWMChanged()
             return;
         }
 
+        // 初始化/重新启用背景时先恢复静态图再恢复动态壁纸，
+        // 这两步都属于"启动"，不应产生交叉淡化
+        suppressTransitionsTemporarily();
+
         wmInter = new WMInter("com.deepin.wm", "/com/deepin/wm", QDBusConnection::sessionBus(), this);
         gsettings = new QGSettings("com.deepin.dde.appearance", "", this);
 
@@ -257,6 +365,8 @@ void BackgroundHelper::onWMChanged()
 
             connect(gsettings, &QGSettings::changed, this, [this] (const QString &key) {
                 if (key == "backgroundUris") {
+                    if (m_ignoreBackgroundUrisChange)
+                        return;
                     updateBackground();
                 }
             });
@@ -302,6 +412,9 @@ void BackgroundHelper::onWMChanged()
         currentWallpaper.clear();
         currentWorkspaceIndex = 0;
         backgroundPixmap = QPixmap();
+        cancelWallpaperTransitions();
+        m_mediaKind = WallpaperMediaKind::None;
+        m_mediaPath.clear();
 
         // 停止视频动态壁纸（保留配置文件，重新启用后仍可恢复）
         stopVideoPlayback();
@@ -531,6 +644,7 @@ void BackgroundHelper::onScreenAdded(QScreen* screen) {
 
         qDebug() << "(Panel) MultiScr: screen geometry changed:" << screenGuard << screenGuard->geometry();
 
+        removeFadeOverlay(labelGuard.data());
         labelGuard->setGeometry(screenGuard->geometry());
 
         calculateAllScreenSize();
@@ -550,6 +664,7 @@ void BackgroundHelper::onScreenAdded(QScreen* screen) {
 
         const QRect geometry = DesktopDisplay::instance()->primaryGeometry();
         if (!geometry.isEmpty()) {
+            removeFadeOverlay(labelGuard.data());
             labelGuard->setGeometry(geometry);
         }
         calculateAllScreenSize();
@@ -600,11 +715,14 @@ void BackgroundHelper::onScreenRemoved(QScreen *screen)
 {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     // 先归还该屏的视频呈现控件再销毁背景窗口
-    if (QLabel *background = backgroundMap.value(screen))
+    if (QLabel *background = backgroundMap.value(screen)) {
+        removeFadeOverlay(background);
         detachVideoWidget(background);
+    }
 #endif
 
     if (QLabel *l = backgroundMap.take(screen)) {
+        removeFadeOverlay(l);
         Q_EMIT aboutDestoryBackground(l);
 
         l->deleteLater();
@@ -616,6 +734,14 @@ void BackgroundHelper::onScreenRemoved(QScreen *screen)
 }
 
 void BackgroundHelper::refreshBackground()
+{
+    // 显示方式、配置文件等外部刷新：直接结束可能存在的交叉淡化，
+    // 不把它当成一次壁纸切换
+    cancelWallpaperTransitions();
+    refreshBackgroundState();
+}
+
+void BackgroundHelper::refreshBackgroundState()
 {
     m_isLoadWeatherReport = QFile::exists(QDir::homePath() + "/.config/GXDE/dde-file-manager/weatherReport");
     m_wallpaperDisplayMethods = getWallpaperDisplayMethodsConfigData();
@@ -633,6 +759,120 @@ void BackgroundHelper::refreshBackground()
         m_videoPlayer->setAspectRatioMode(videoAspectRatioMode());
 #endif
     calculateAllScreenSize();
+}
+
+void BackgroundHelper::suppressTransitionsTemporarily()
+{
+    m_suppressWallpaperTransition = true;
+    const int generation = ++m_suppressTransitionGeneration;
+    QTimer::singleShot(0, this, [this, generation] {
+        if (generation == m_suppressTransitionGeneration)
+            m_suppressWallpaperTransition = false;
+    });
+}
+
+QHash<QLabel *, QPixmap> BackgroundHelper::captureScreenSnapshots()
+{
+    QHash<QLabel *, QPixmap> snapshots;
+    for (QLabel *background : backgroundMap) {
+        if (!background || !background->isVisible() || background->size().isEmpty())
+            continue;
+
+        QPixmap snapshot;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+        // 视频优先：抓取当前可见帧的光栅结果（含黑边/填充方式），
+        // 无需保留/复制解码器
+        if (VideoPresentationWidget *presentation = m_videoWidgets.value(background)) {
+            if (presentation->isVisible())
+                snapshot = presentation->snapshot();
+        }
+#endif
+        if (snapshot.isNull())
+            snapshot = composeStaticSnapshot(background);
+        if (!snapshot.isNull())
+            snapshots.insert(background, snapshot);
+    }
+    return snapshots;
+}
+
+void BackgroundHelper::presentWallpaperTransition(
+        const QHash<QLabel *, QPixmap> &snapshots, bool waitForVideoFrame)
+{
+    if (snapshots.isEmpty())
+        return;
+
+    for (auto it = snapshots.constBegin(); it != snapshots.constEnd(); ++it) {
+        QLabel *background = it.key();
+        if (!background || !backgroundMap.values().contains(background)
+                || !background->isVisible())
+            continue;
+
+        const QPixmap &snapshot = it.value();
+        if (snapshot.isNull())
+            continue;
+
+        auto *overlay = new WallpaperFadeOverlay(background);
+        overlay->setGeometry(background->rect());
+        overlay->setSnapshot(snapshot);
+        overlay->show();
+        // 压低到图标/天气层之下：先降到底，再让视频呈现控件降到快照下面，
+        // 得到 背景/视频 -> 旧快照 -> 天气/桌面图标的栈序
+        overlay->lower();
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+        if (VideoPresentationWidget *presentation = m_videoWidgets.value(background))
+            presentation->lower();
+#endif
+        m_fadeOverlays.insert(background, overlay);
+    }
+
+    if (m_fadeOverlays.isEmpty())
+        return;
+
+    m_fadeAwaitingVideoFrame = waitForVideoFrame;
+    if (!waitForVideoFrame) {
+        startFadeAnimations();
+        return;
+    }
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    // 新视频首帧可能已在 play() 内同步就绪，也可能稍后才到达
+    if (m_videoPlayer && m_videoPlayer->hasFrameForCurrentPlayback())
+        startFadeAnimations();
+#endif
+}
+
+void BackgroundHelper::startFadeAnimations()
+{
+    m_fadeAwaitingVideoFrame = false;
+    for (auto it = m_fadeOverlays.constBegin(); it != m_fadeOverlays.constEnd(); ++it) {
+        auto *overlay = static_cast<WallpaperFadeOverlay *>(it.value().data());
+        if (overlay)
+            overlay->startFade(kWallpaperFadeDurationMs);
+    }
+}
+
+void BackgroundHelper::cancelWallpaperTransitions()
+{
+    m_fadeAwaitingVideoFrame = false;
+    for (auto it = m_fadeOverlays.begin(); it != m_fadeOverlays.end(); ++it) {
+        QWidget *overlay = it.value();
+        if (!overlay)
+            continue;
+        overlay->hide();
+        overlay->deleteLater();
+    }
+    m_fadeOverlays.clear();
+}
+
+void BackgroundHelper::removeFadeOverlay(QLabel *background)
+{
+    const QPointer<QWidget> overlay = m_fadeOverlays.take(background);
+    if (overlay) {
+        overlay->hide();
+        overlay->deleteLater();
+    }
+    if (m_fadeOverlays.isEmpty())
+        m_fadeAwaitingVideoFrame = false;
 }
 
 void BackgroundHelper::setWallpaperDisplayMethods(WallpaperDisplayMethods method)
@@ -809,23 +1049,46 @@ bool BackgroundHelper::setWallpaperTransient(const QString &pathOrUrl)
         uris << uri;
     else
         uris[0] = uri;
-    if (!settings.trySet("backgroundUris", uris)) {
+    // 屏蔽本次写入自身触发的 changed→updateBackground()，由下方一次性应用状态，
+    // 避免一次切换触发两轮刷新/两次淡化
+    m_ignoreBackgroundUrisChange = true;
+    const bool wrote = settings.trySet("backgroundUris", uris);
+    m_ignoreBackgroundUrisChange = false;
+    if (!wrote) {
         qWarning() << "(Desktop Panel) SetWallpaperTransient: failed to write gsettings background-uris:" << uri;
         return false;
     }
 
-    // gsettings 写入成功后再停用当前动态壁纸：即使当前静态图与新图相同，
-    // 只要视频仍在播放或还有动态壁纸配置，也要停止播放并清除配置，
-    // 避免视频盖住新设置的静态图
-    if (!m_dynamicWallpaper.isEmpty() || isDynamicWallpaperActive() || m_dynamicPaused
-            || QFile::exists(dynamicWallpaperConfigPath())) {
-        stopDynamicWallpaper();
+    const bool sameImage = (m_mediaKind == WallpaperMediaKind::Image)
+        && (m_mediaPath == canonicalPath)
+        && (currentWallpaper == canonicalPath)
+        && !backgroundPixmap.isNull();
+    const bool mediaChanged = !sameImage;
+    const bool animate = mediaChanged && !m_suppressWallpaperTransition;
+    QHash<QLabel *, QPixmap> snapshots;
+    if (mediaChanged) {
+        if (animate) {
+            cancelWallpaperTransitions();
+            // 在停旧视频/换静态图之前抓取旧画面（视频则冻结当前帧）
+            snapshots = captureScreenSnapshots();
+        } else {
+            cancelWallpaperTransitions();
+        }
     }
-    // stopDynamicWallpaper 在 m_dynamicWallpaper 为空时会提前返回，这里兜底清除
-    // 残留配置，确保面板重启后不会恢复旧的动态壁纸
+
+    // 停用当前动态壁纸（不单独刷新，静态图与状态在下方统一应用一次）：
+    // 即使当前静态图与新图相同，只要视频仍在播放或还有动态壁纸配置，
+    // 也要停止播放并清除配置，避免视频盖住新设置的静态图
+    const bool hadDynamic = !m_dynamicWallpaper.isEmpty();
+    stopVideoPlayback();
+    m_videoFailed = false;
+    if (hadDynamic) {
+        m_dynamicWallpaper.clear();
+        QFile::remove(dynamicWallpaperConfigPath());
+    }
+    // 兜底清除残留配置，确保面板重启后不会恢复旧的动态壁纸
     if (QFile::exists(dynamicWallpaperConfigPath()))
         QFile::remove(dynamicWallpaperConfigPath());
-    m_videoFailed = false;
 
     // X11 兼容：尽力同步给 WM（flakewm 等不支持时忽略）。gsettings changed
     // 触发的 updateBackground() 可能在 WM 同步前读到旧值，但下方会立即用
@@ -837,7 +1100,14 @@ bool BackgroundHelper::setWallpaperTransient(const QString &pathOrUrl)
     // 时 QGSettings 不一定会发出 changed，必须主动更新一次
     currentWallpaper = canonicalPath;
     backgroundPixmap = QPixmap(canonicalPath);
-    refreshBackground();
+    m_mediaKind = WallpaperMediaKind::Image;
+    m_mediaPath = canonicalPath;
+    if (hadDynamic)
+        Q_EMIT dynamicWallpaperChanged(QString());
+
+    refreshBackgroundState();
+    if (animate && !snapshots.isEmpty())
+        presentWallpaperTransition(snapshots, false);
 
     qInfo() << "(Desktop Panel) SetWallpaperTransient done (no library copy):" << canonicalPath;
     return true;
@@ -916,23 +1186,75 @@ bool BackgroundHelper::previewDynamicWallpaper(const QString &pathOrUrl)
 
 void BackgroundHelper::stopVideoPreview()
 {
+    const bool videoVisible = (m_mediaKind == WallpaperMediaKind::Video);
+    const bool canRevealStatic = !currentWallpaper.isEmpty() && !backgroundPixmap.isNull();
+    const bool animate = videoVisible && canRevealStatic
+        && !m_suppressWallpaperTransition;
+    QHash<QLabel *, QPixmap> snapshots;
+    if (videoVisible) {
+        if (animate) {
+            cancelWallpaperTransitions();
+            // 停旧播放器前先冻结当前可见帧
+            snapshots = captureScreenSnapshots();
+        } else {
+            cancelWallpaperTransitions();
+        }
+    }
+
     stopVideoPlayback();
     m_videoFailed = false;
+
+    if (videoVisible) {
+        m_mediaKind = currentWallpaper.isEmpty()
+            ? WallpaperMediaKind::None : WallpaperMediaKind::Image;
+        m_mediaPath = currentWallpaper;
+        refreshBackgroundState();
+        if (animate && !snapshots.isEmpty())
+            presentWallpaperTransition(snapshots, false);
+    }
 }
 
 void BackgroundHelper::stopDynamicWallpaper()
 {
+    const bool videoVisible = (m_mediaKind == WallpaperMediaKind::Video);
+    const bool canRevealStatic = !currentWallpaper.isEmpty() && !backgroundPixmap.isNull();
+    const bool animate = videoVisible && canRevealStatic
+        && !m_suppressWallpaperTransition;
+    QHash<QLabel *, QPixmap> snapshots;
+    if (videoVisible) {
+        if (animate) {
+            cancelWallpaperTransitions();
+            snapshots = captureScreenSnapshots();
+        } else {
+            cancelWallpaperTransitions();
+        }
+    }
+
     stopVideoPlayback();
     m_videoFailed = false;
 
-    if (m_dynamicWallpaper.isEmpty())
+    if (m_dynamicWallpaper.isEmpty()) {
+        if (videoVisible) {
+            m_mediaKind = currentWallpaper.isEmpty()
+                ? WallpaperMediaKind::None : WallpaperMediaKind::Image;
+            m_mediaPath = currentWallpaper;
+            refreshBackgroundState();
+            if (animate && !snapshots.isEmpty())
+                presentWallpaperTransition(snapshots, false);
+        }
         return;
+    }
 
     m_dynamicWallpaper.clear();
     QFile::remove(dynamicWallpaperConfigPath());
+    m_mediaKind = currentWallpaper.isEmpty()
+        ? WallpaperMediaKind::None : WallpaperMediaKind::Image;
+    m_mediaPath = currentWallpaper;
 
     // 恢复静态壁纸
-    refreshBackground();
+    refreshBackgroundState();
+    if (animate && !snapshots.isEmpty())
+        presentWallpaperTransition(snapshots, false);
     Q_EMIT dynamicWallpaperChanged(QString());
 }
 
@@ -984,10 +1306,30 @@ void BackgroundHelper::startVideoPlayback()
     if (m_dynamicWallpaper.isEmpty())
         return;
 
+    const bool mediaChanged = (m_mediaKind != WallpaperMediaKind::Video)
+        || (m_mediaPath != m_dynamicWallpaper);
+    const bool animate = mediaChanged && !m_suppressWallpaperTransition;
+    QHash<QLabel *, QPixmap> snapshots;
+    if (mediaChanged) {
+        if (animate) {
+            cancelWallpaperTransitions();
+            // 视频切视频/静态时，先冻结当前画面，再让 VideoWallpaperPlayer
+            // 停止旧解码器并启动新解码器
+            snapshots = captureScreenSnapshots();
+        } else {
+            cancelWallpaperTransitions();
+        }
+    }
+
     if (!m_videoPlayer) {
         m_videoPlayer = new VideoWallpaperPlayer(this);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
         // Qt6：呈现控件路径，不取帧（无 frameReady）
+        connect(m_videoPlayer, &VideoWallpaperPlayer::frameAvailable,
+                this, [this] {
+            if (m_fadeAwaitingVideoFrame)
+                startFadeAnimations();
+        });
 #else
         connect(m_videoPlayer, &VideoWallpaperPlayer::frameReady,
                 this, &BackgroundHelper::paintVideoFrame);
@@ -997,9 +1339,18 @@ void BackgroundHelper::startVideoPlayback()
             // 文件损坏/缺少解码器等异步解码错误：
             // 停止播放并回退到静态壁纸（保留配置，下次启动重试）
             qWarning() << "(Desktop Panel) dynamic wallpaper falls back to static:" << reason;
+            const bool transitionPending = m_fadeAwaitingVideoFrame
+                && !m_fadeOverlays.isEmpty();
             m_videoFailed = true;
             stopVideoPlayback();
-            refreshBackground();
+            m_mediaKind = currentWallpaper.isEmpty()
+                ? WallpaperMediaKind::None : WallpaperMediaKind::Image;
+            m_mediaPath = currentWallpaper;
+            // 不取消已有快照：若正在等新视频首帧，让它淡出到静态回退画面；
+            // 若已有淡出动画，也让它继续完成
+            refreshBackgroundState();
+            if (transitionPending)
+                startFadeAnimations();
         });
     }
 
@@ -1015,6 +1366,13 @@ void BackgroundHelper::startVideoPlayback()
         for (QLabel *background : backgroundMap)
             attachVideoWidget(background);
 #endif
+        m_mediaKind = WallpaperMediaKind::Video;
+        m_mediaPath = m_dynamicWallpaper;
+        if (animate)
+            presentWallpaperTransition(snapshots, true);
+    } else if (animate) {
+        // 启动失败：旧画面没有发生变化，丢弃快照即可
+        cancelWallpaperTransitions();
     }
 }
 
@@ -1028,6 +1386,8 @@ void BackgroundHelper::stopVideoPlayback()
     for (auto it = m_videoWidgets.constBegin(); it != m_videoWidgets.constEnd(); ++it) {
         // 先断开帧转发并释放帧引用（尽快归还解码器 surface），再删控件
         m_videoPlayer->detachPresentation(it.value());
+        // 立即隐藏，避免 deleteLater 生效前的下一个绘制帧盖住新壁纸/过渡层
+        it.value()->hide();
         it.value()->deleteLater();
     }
     m_videoWidgets.clear();
@@ -1129,6 +1489,10 @@ void BackgroundHelper::paintVideoFrame(const QImage &frame)
         pix.setDevicePixelRatio(pixelRatio);
         l->setPixmap(pix);
     }
+
+    // 新视频首帧已经画到背景窗口，旧快照现在可以开始淡出
+    if (m_fadeAwaitingVideoFrame)
+        startFadeAnimations();
 }
 
 #endif

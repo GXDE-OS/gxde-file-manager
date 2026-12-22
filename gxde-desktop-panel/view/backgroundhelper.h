@@ -29,6 +29,7 @@
 #include <QNetworkAccessManager>
 #include <QFile>
 #include <QHash>
+#include <QPointer>
 #include <QTimer>
 
 using WMInter = com::deepin::wm;
@@ -114,6 +115,12 @@ Q_SIGNALS:
     void dynamicWallpaperPausedChanged(bool paused);
 
 private:
+    enum class WallpaperMediaKind {
+        None,
+        Image,
+        Video
+    };
+
     bool eventFilter(QObject *watched, QEvent *event) override;
     bool isKWin() const;
     bool isDeepinWM() const;
@@ -127,6 +134,14 @@ private:
     WallpaperDisplayMethods getWallpaperDisplayMethodsConfigData();
     void startVideoPlayback();
     void stopVideoPlayback();
+    void refreshBackgroundState();
+    void suppressTransitionsTemporarily();
+    QHash<QLabel *, QPixmap> captureScreenSnapshots();
+    void presentWallpaperTransition(const QHash<QLabel *, QPixmap> &snapshots,
+                                    bool waitForVideoFrame);
+    void startFadeAnimations();
+    void cancelWallpaperTransitions();
+    void removeFadeOverlay(QLabel *background);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     // Qt6：每屏一个 raster 自绘呈现控件（见 videowallpaperplayer.h 的说明）
     void attachVideoWidget(QLabel *background);
@@ -149,6 +164,16 @@ private:
     int currentWorkspaceIndex = 0;
     QString currentWallpaper;
     QPixmap backgroundPixmap;
+    // 当前可见媒体（静态图或视频），用于只在媒体实际变化时触发交叉淡化
+    WallpaperMediaKind m_mediaKind = WallpaperMediaKind::None;
+    QString m_mediaPath;
+    bool m_suppressWallpaperTransition = true;
+    int m_suppressTransitionGeneration = 0;
+    // 每屏一份旧画面快照覆盖层；QPointer 防止屏幕/背景销毁后悬空
+    QHash<QLabel *, QPointer<QWidget>> m_fadeOverlays;
+    // 新视频尚未解出首帧时保持旧快照，首帧就绪后才开始淡出
+    bool m_fadeAwaitingVideoFrame = false;
+    bool m_ignoreBackgroundUrisChange = false;
     QPixmap m_weatherImage;
     QRect m_screenGeometry;
     QMap<QScreen*, QLabel*> backgroundMap;

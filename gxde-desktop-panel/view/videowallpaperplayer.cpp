@@ -107,6 +107,28 @@ void VideoPresentationWidget::paintEvent(QPaintEvent *event)
     }
 }
 
+QPixmap VideoPresentationWidget::snapshot() const
+{
+    const qreal dpr = devicePixelRatioF() > 0 ? devicePixelRatioF() : 1.0;
+    QPixmap pix(QSize(qRound(width() * dpr), qRound(height() * dpr)));
+    if (pix.isNull())
+        return pix;
+
+    pix.setDevicePixelRatio(dpr);
+    // 与 paintEvent 一致：黑底 + 当前帧按填充方式绘制
+    pix.fill(Qt::black);
+    QPainter p(&pix);
+    if (m_frame.isValid()) {
+        // QVideoFrame::paint() 非 const；引用计数拷贝很轻，不影响解码器
+        QVideoFrame frame = m_frame;
+        QVideoFrame::PaintOptions options;
+        options.aspectRatioMode = m_mode;
+        options.backgroundColor = Qt::black;
+        frame.paint(&p, QRectF(0, 0, width(), height()), options);
+    }
+    return pix;
+}
+
 // ---------------- VideoWallpaperPlayer ----------------
 
 VideoWallpaperPlayer::VideoWallpaperPlayer(QObject *parent)
@@ -117,8 +139,13 @@ VideoWallpaperPlayer::VideoWallpaperPlayer(QObject *parent)
     // 以及外部查询最后一帧
     connect(m_sink, &QVideoSink::videoFrameChanged, this,
             [this](const QVideoFrame &frame) {
-        if (frame.isValid())
-            m_lastFrame = frame;
+        if (!frame.isValid())
+            return;
+        m_lastFrame = frame;
+        if (!m_frameReady) {
+            m_frameReady = true;
+            Q_EMIT frameAvailable();
+        }
     });
 }
 
@@ -141,6 +168,7 @@ void VideoWallpaperPlayer::restartPlayer()
     }
 
     m_paused = false;
+    m_frameReady = false;
 
     m_player = new QMediaPlayer(this);
     m_player->setAudioOutput(nullptr);
@@ -184,6 +212,7 @@ void VideoWallpaperPlayer::stop()
 {
     m_source.clear();
     m_paused = false;
+    m_frameReady = false;
     m_lastFrame = QVideoFrame();
     setPlaying(false);
 
@@ -264,6 +293,11 @@ void VideoWallpaperPlayer::setAspectRatioMode(Qt::AspectRatioMode mode)
 QVideoSink *VideoWallpaperPlayer::frameSink() const
 {
     return m_sink;
+}
+
+bool VideoWallpaperPlayer::hasFrameForCurrentPlayback() const
+{
+    return m_frameReady;
 }
 
 void VideoWallpaperPlayer::setPlaying(bool playing)

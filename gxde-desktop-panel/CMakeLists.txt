@@ -77,6 +77,7 @@ set(PANEL_HEADERS
     config/dfmdesktopsettings.h
     view/backgroundhelper.h
     view/videowallpaperplayer.h
+    view/wallpaperfadeoverlay.h
 )
 
 # util.pri

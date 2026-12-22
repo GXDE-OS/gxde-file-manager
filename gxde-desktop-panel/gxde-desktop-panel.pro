@@ -91,7 +91,8 @@ HEADERS += \
     deventfilter.h \
     config/dfmdesktopsettings.h \
     view/backgroundhelper.h \
-    view/videowallpaperplayer.h
+    view/videowallpaperplayer.h \
+    view/wallpaperfadeoverlay.h
 
 RESOURCES += \
     resource/theme/theme.qrc

@@ -34,6 +34,7 @@ class QAbstractVideoSurface;
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 #include <QWidget>
 #include <QVideoFrame>
+#include <QPixmap>
 
 /**
  * @brief raster 自绘的视频呈现控件
@@ -61,6 +62,9 @@ public:
     // 为刚接入的呈现控件补一帧：暂停状态下新屏不会收到新帧，
     // 先用播放器持有的最后一帧初始化，避免黑屏
     void setInitialFrame(const QVideoFrame &frame);
+    // 当前可见帧快照（与 paintEvent 相同的光栅结果，含黑边/填充方式），
+    // 供壁纸切换时冻结旧视频画面做交叉淡化，不触碰解码器
+    QPixmap snapshot() const;
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -120,12 +124,17 @@ public:
     void setAspectRatioMode(Qt::AspectRatioMode mode);
     // 内部帧 sink（供抓帧等外部转发；Qt5 路径无此概念）
     QVideoSink *frameSink() const;
+    // 本轮 play() 启动的媒体是否已经解出首帧（壁纸切换等待首帧后再淡出）
+    bool hasFrameForCurrentPlayback() const;
 #endif
 
 Q_SIGNALS:
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
     // Qt5 路径：每解码出一帧就会发出，frame 可能为空（调用方需判断）
     void frameReady(const QImage &frame);
+#else
+    // Qt6：本轮 play() 启动的媒体解出首帧时发出一次
+    void frameAvailable();
 #endif
     void playingChanged(bool playing);
     void errorOccurred(const QString &reason);
@@ -145,6 +154,7 @@ private:
     QMediaPlayer *m_player = nullptr;
     QVideoSink *m_sink = nullptr;          // player 的输出（扇出源，常驻）
     QList<QWidget *> m_presentations;      // VideoPresentationWidget*
+    bool m_frameReady = false;             // 本轮 play() 是否已收到首帧
 #else
     class Surface;
     QMediaPlayer *m_player = nullptr;
