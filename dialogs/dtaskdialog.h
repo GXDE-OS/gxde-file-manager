@@ -210,15 +210,17 @@ public slots:
 protected:
     void closeEvent(QCloseEvent* event);
     void keyPressEvent(QKeyEvent *event);
+    void resizeEvent(QResizeEvent *event) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 
 private:
-    void bindOwnerWindow();
+    void showTaskDialog();
     void centerOnOwner();
 
     int m_defaultWidth = 525;
     int m_defaultHeight = 120;
+    int m_sizeFixAttempts = 0;
     QLabel* m_titleLabel=NULL;
     QPushButton* m_titlebarMinimizeButton;
     QPushButton* m_titlebarCloseButton;

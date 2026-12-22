@@ -954,10 +954,7 @@ void DTaskDialog::addTask(const QMap<QString, QString> &jobDetail)
         m_jobIdItems.insert(jobDetail.value("jobId"), item);
         setTitle(m_taskListWidget->count());
         adjustSize();
-        bindOwnerWindow();
-        show();
-        QTimer::singleShot(0, this, &DTaskDialog::centerOnOwner);
-        QTimer::singleShot(100, this, &DTaskDialog::raise);
+        showTaskDialog();
 
         moveWidget->setProperty("row", m_taskListWidget->count() - 1);
         emit currentHoverRowChanged(1, false, m_taskListWidget->count());
@@ -983,10 +980,7 @@ MoveCopyTaskWidget *DTaskDialog::addTaskJob(DFileCopyMoveJob *job)
     m_jobIdItems.insert(QString::number(quintptr(job), 16), item);
     setTitle(m_taskListWidget->count());
     adjustSize();
-    bindOwnerWindow();
-    show();
-    QTimer::singleShot(0, this, &DTaskDialog::centerOnOwner);
-    QTimer::singleShot(100, this, &DTaskDialog::raise);
+    showTaskDialog();
 
     moveWidget->setProperty("row", m_taskListWidget->count() - 1);
     emit currentHoverRowChanged(1, false, m_taskListWidget->count());
@@ -1016,15 +1010,14 @@ void DTaskDialog::addConflictTask(const QMap<QString, QString> &jobDetail)
         m_jobIdItems.insert(jobDetail.value("jobId"), item);
         setTitle(m_taskListWidget->count());
         adjustSize();
-        bindOwnerWindow();
-        show();
-        QTimer::singleShot(0, this, &DTaskDialog::centerOnOwner);
-        QTimer::singleShot(100, this, &DTaskDialog::raise);
+        showTaskDialog();
     }
 }
 
 void DTaskDialog::adjustSize()
 {
+    m_sizeFixAttempts = 0;
+
     int listHeight = 2;
     for (int i = 0; i < m_taskListWidget->count(); i++) {
         QListWidgetItem *item = m_taskListWidget->item(i);
@@ -1042,10 +1035,18 @@ void DTaskDialog::adjustSize()
     }
 
     layout()->setSizeConstraint(QLayout::SetNoConstraint);
-    if (isVisible())
-        QTimer::singleShot(0, this, &DTaskDialog::centerOnOwner);
-    else
+    if (!isVisible())
         moveYCenter();
+}
+
+void DTaskDialog::showTaskDialog()
+{
+    if (isVisible())
+        return;
+
+    show();
+    QTimer::singleShot(0, this, &DTaskDialog::centerOnOwner);
+    QTimer::singleShot(100, this, &DTaskDialog::raise);
 }
 
 void DTaskDialog::moveYCenter()
@@ -1061,45 +1062,41 @@ void DTaskDialog::moveYCenter()
     move(x(), qr.y());
 }
 
-void DTaskDialog::bindOwnerWindow()
-{
-    if (!WaylandUtils::isWaylandPlatform()) {
-        return;
-    }
-
-    if (!windowHandle()) {
-        winId();
-    }
-    QWindow *window = windowHandle();
-    if (!window) {
-        return;
-    }
-
-    // The task window outlives individual file manager windows, so it only
-    // borrows the active window as its transient parent instead of becoming a
-    // QWidget child. On Wayland that is what makes the compositor center the
-    // task window on the window the file operation came from.
-    QWidget *anchor = WindowManager::getActiveWindow();
-    window->setTransientParent(anchor ? anchor->windowHandle() : nullptr);
-}
-
 void DTaskDialog::centerOnOwner()
 {
-    if (!WaylandUtils::isWaylandPlatform()) {
-        if (QWidget *anchor = WindowManager::getActiveWindow())
-            centerWindowOnWidget(this, anchor);
-        else
-            centerWindowOnScreen(this);
+    if (WaylandUtils::isWaylandPlatform()) {
+        // The task window must stay a normal toplevel: a transient parent would
+        // keep it above the file manager window and make closing that window
+        // quit the application, aborting the running file operation.
+        centerWindowOnScreen(this);
         return;
     }
 
-    // The compositor already centered a mapped transient on its parent; a
-    // Wayland client cannot move its toplevel afterwards. Only the no-owner
-    // case (~desktop panel) still needs an explicit work-area position.
-    QWindow *window = windowHandle();
-    if (!window || !window->transientParent()) {
+    if (QWidget *anchor = WindowManager::getActiveWindow())
+        centerWindowOnWidget(this, anchor);
+    else
         centerWindowOnScreen(this);
-    }
+}
+
+void DTaskDialog::resizeEvent(QResizeEvent *event)
+{
+    DAbstractDialog::resizeEvent(event);
+
+    if (!WaylandUtils::isWaylandPlatform())
+        return;
+    if (minimumSize() != maximumSize() || size() == minimumSize())
+        return;
+    if (m_sizeFixAttempts >= 5)
+        return;
+
+    // When several tasks are added before the compositor answers an earlier
+    // resize, its stale configure can shrink the dialog back to the previous
+    // task count. Re-apply the size computed by adjustSize() once it arrives.
+    ++m_sizeFixAttempts;
+    QTimer::singleShot(0, this, [this] {
+        if (minimumSize() == maximumSize() && size() != minimumSize())
+            resize(minimumSize());
+    });
 }
 
 void DTaskDialog::removeTaskByPath(QString jobId)
